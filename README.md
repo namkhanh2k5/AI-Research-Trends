@@ -136,11 +136,21 @@ works, retrospective metadata updates and deletions can be missed. See the
 ```bash
 # After installing the package, restoring LFS inputs and building the original index:
 openalex-sync-application --help
+openalex-sync-if-due --help                  # 14-day successful-run cadence
+openalex-refresh-model --help                 # quarterly candidate, not auto-deployment
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31  # daily-window dry run
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --execute
 # On interruption, use the incomplete run ID printed in its manifest:
 openalex-sync-application --resume sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --max-records 3000 --execute
 ```
+
+For a local Ubuntu schedule, the repository provides a **14-day application
+sync** and a **three-month candidate-model refresh**. The first adds recent
+papers to the similarity-search index; the second trains a versioned candidate
+only after a complete recent quarter and an independent temporal comparison.
+It does **not** replace the frozen deployed classifier automatically. See
+[the scheduling and approval guide](docs/SCHEDULED_UPDATES.md). These local
+jobs are not enabled merely by installing the Python package.
 
 Set `OPENALEX_API_KEY` in ignored `.env` before `--execute`. The web app only
 reads the last validated index and never calls OpenAlex. No daily model

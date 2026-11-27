@@ -1,0 +1,11 @@
+[Unit]
+Description=Check AI Research Trends application sync daily (run every 14 days when due)
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+RandomizedDelaySec=10min
+Unit=ai-research-trends-sync.service
+
+[Install]
+WantedBy=timers.target

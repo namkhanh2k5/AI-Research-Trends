@@ -1,0 +1,13 @@
+[Unit]
+Description=Attempt AI Research Trends candidate retraining every three months
+
+[Timer]
+# Wait until the middle of the month after the completed quarter so the
+# biweekly data sync has time to cover its final publication date.
+OnCalendar=*-01,04,07,10-15 05:15:00
+Persistent=true
+RandomizedDelaySec=10min
+Unit=ai-research-trends-model.service
+
+[Install]
+WantedBy=timers.target
