@@ -1,0 +1,17 @@
+# Streamlit UI settings for dashboard/app.py, read when the server starts from the
+# repository root. Address and port stay on the command line (see deploy/systemd/).
+
+[client]
+# Viewer mode hides developer-only controls such as "Deploy"; Settings (light/dark) stays.
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
+
+# Only the accent colour is customised; each mode keeps Streamlit's own palette, so
+# the system light/dark preference still applies.
+[theme.light]
+primaryColor = "#2563eb"
+
+[theme.dark]
+primaryColor = "#3b82f6"
