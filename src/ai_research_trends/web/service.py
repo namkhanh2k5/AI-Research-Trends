@@ -64,13 +64,19 @@ def sync_status() -> dict | None:
     status = read_sync_status(Path(os.environ.get("AI_TRENDS_APPLICATION_SYNC_ROOT", DEFAULT_ROOT)))
     if status is None:
         return None
-    raw_threshold = os.environ.get("AI_TRENDS_SYNC_STALE_HOURS", "48")
+    from ai_research_trends.artifact_paths import application_sync_stale_hours
+
+    try:
+        configured = application_sync_stale_hours()
+    except (ValueError, OSError):
+        configured = 48.0
+    raw_threshold = os.environ.get("AI_TRENDS_SYNC_STALE_HOURS", str(configured))
     try:
         threshold = float(raw_threshold)
         if not 1 <= threshold <= 8760:
             raise ValueError("Out-of-range freshness threshold")
     except ValueError:
-        threshold = 48.0
+        threshold = configured
     return with_freshness(status, stale_after_hours=threshold)
 
 
