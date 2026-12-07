@@ -145,10 +145,10 @@ with tabs[5]:
         "validation_2024_usable": st.column_config.NumberColumn("Usable 2024 development works",
                                                                 format="localized"),
         "missing_abstract_rate": st.column_config.NumberColumn("Missing abstracts", format="%.1f%%")})
-    published_figure("reports/finalization_p2/figures/rq6_topic_cooccurrence.png",
+    published_figure("reports/research/4_rq6_topic_labels/label_audit/figures/rq6_topic_cooccurrence.png",
                      "Top-three OpenAlex topic memberships can overlap in the original sample; overlap is not label "
                      "error.")
-    published_figure("reports/finalization_p2/figures/rq6_score_gaps.png",
+    published_figure("reports/research/4_rq6_topic_labels/label_audit/figures/rq6_score_gaps.png",
                      "OpenAlex top-one/top-two score gaps are model outputs, not calibrated probabilities or quality "
                      "scores.")
     st.warning("No independent human semantic review was performed. Missing abstracts vary by topic; no website "

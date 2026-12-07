@@ -12,10 +12,10 @@ from ai_research_trends.analysis.phase6_artifacts import resolve_historical_path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MAP = ROOT / "reports" / "phase6" / "artifact_map.json"
+MAP = ROOT / "reports/research/4_rq6_topic_labels/artifact_map.json"
 CANONICAL_MARKDOWN = [
     ROOT / "README.md",
-    ROOT / "PROJECT_HANDOFF.md",
+    ROOT / "docs/history/project_handoff.md",
     *sorted((ROOT / "docs").glob("*.md")),
     *sorted((ROOT / "reports").glob("**/*.md")),
     *sorted((ROOT / "deliverables").glob("**/*.md")),
@@ -76,8 +76,8 @@ def test_phase6_migration_rejects_changed_output(tmp_path):
 
 
 def test_phase6_published_aggregates_are_at_canonical_paths():
-    assert (ROOT / "reports/phase6/pilot/topic_summary.csv").is_file()
-    assert (ROOT / "reports/phase6/validation/summary.json").is_file()
+    assert (ROOT / "reports/research/4_rq6_topic_labels/pilot/topic_summary.csv").is_file()
+    assert (ROOT / "reports/research/4_rq6_topic_labels/validation/summary.json").is_file()
     assert not (ROOT / "reports/phase6a").exists()
     assert not (ROOT / "reports/phase6b").exists()
 
@@ -91,7 +91,7 @@ def test_moved_phase6_aggregate_csvs_still_match_original_run_hashes():
         manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
         declared = {Path(item["path"]).name: item["sha256"]
                     for item in manifest["outputs"].values()}
-        published = sorted((ROOT / "reports/phase6" / public_name).glob("*.csv"))
+        published = sorted((ROOT / "reports/research/4_rq6_topic_labels" / public_name).glob("*.csv"))
         assert published
         for path in published:
             assert path.name in declared
@@ -99,7 +99,7 @@ def test_moved_phase6_aggregate_csvs_still_match_original_run_hashes():
             assert digest == declared[path.name]
             assert digest == hashlib.sha256((run / path.name).read_bytes()).hexdigest()
     pilot_manifest = json.loads((ROOT / "data/analysis/phase6/pilot/manifest.json").read_text())
-    figure = ROOT / "reports/phase6/figures/topic_support.png"
+    figure = ROOT / "reports/research/4_rq6_topic_labels/figures/topic_support.png"
     declared_figure = next(item for item in pilot_manifest["outputs"].values()
                            if Path(item["path"]).name == figure.name)
     assert hashlib.sha256(figure.read_bytes()).hexdigest() == declared_figure["sha256"]

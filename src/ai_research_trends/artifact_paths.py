@@ -69,6 +69,29 @@ def repository_root(run_dir: Path) -> Path:
     raise ValueError(f"Run is not inside a project checkout: {run_dir}")
 
 
+# Files moved byte-for-byte in the 2026-12 reader-facing reorganization of
+# docs/ and reports/. Manifests keep the paths they were written with; this
+# table maps them (or their parent folders) to the current locations. The
+# full list of moves is in docs/history/relocations.md.
+RELOCATED = {
+    "docs/FINALIZATION_P2_INTEGRATION_PROTOCOL.md": "docs/history/protocols/FINALIZATION_P2_INTEGRATION_PROTOCOL.md",
+    "docs/PHASE4_STATISTICAL_ANALYSIS_PLAN.md": "docs/06_statistical_analysis_plan.md",
+    "reports/finalization_p1": "reports/topic_model/training_data/tables",
+    "reports/finalization_p2": "reports/research/4_rq6_topic_labels/label_audit",
+    "reports/phase6": "reports/research/4_rq6_topic_labels",
+    "reports/research/phase5": "reports/research/3_rq5_references",
+    "reports/figures/finalization_p3": "reports/figures/topic_model",
+}
+
+
+def relocated(relative: Path) -> Path:
+    """Current repository-relative location of a path recorded before a move."""
+    for before, after in RELOCATED.items():
+        if relative == Path(before) or Path(before) in relative.parents:
+            return Path(after) / relative.relative_to(before)
+    return relative
+
+
 def resolve_manifest_input(recorded_path: str, run_dir: Path) -> Path:
     """Map a project input from a manifest to the current checkout safely.
 
@@ -92,6 +115,8 @@ def resolve_manifest_input(recorded_path: str, run_dir: Path) -> Path:
         raise ValueError(f"Manifest input is not a project artifact: {recorded_path}")
     root = repository_root(run_dir)
     candidate = root / relative
+    if not candidate.exists():
+        candidate = root / relocated(relative)
     if not candidate.resolve().is_relative_to(root):
         raise ValueError(f"Manifest input escapes project checkout: {recorded_path}")
     return candidate

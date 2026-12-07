@@ -7,7 +7,7 @@ WorkingDirectory=/home/khanh/Projects/AI-Research-Trends
 ExecStartPre=/usr/bin/timeout 300 /bin/sh -c 'until getent hosts api.openalex.org >/dev/null; do sleep 10; done'
 ExecStart=/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-sync-if-due --interval-days 14 --lookback-days 3 --max-days 31 --max-records 3000 --execute
 # Runs only after a successful check or sync. Keeps the newest two snapshots,
-# all raw pages and manifests; see docs/SCHEDULED_UPDATES.md.
+# all raw pages and manifests; see docs/10_scheduled_updates.md.
 ExecStartPost=/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-prune-application-sync --keep 2 --execute
 # Exploratory year-to-date counts; skips unless the snapshot is 14+ days old.
 # The leading '-' keeps a failure here from failing the sync job.

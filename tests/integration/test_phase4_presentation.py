@@ -20,10 +20,10 @@ from ai_research_trends.analysis.validation import verify_run
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "data/analysis/phase4_stratified_20261019T155909Z_v3"
 PUBLISHED = ROOT / "reports/figures/phase4"
-PUBLICATION = ROOT / "reports/PHASE4_FIGURE_PUBLICATION.json"
-REPORT = ROOT / "reports/research/phase4/PHASE4_ANALYSIS_REPORT.md"
+PUBLICATION = ROOT / "reports/figures/phase4_figure_publication.json"
+REPORT = ROOT / "reports/research/2_rq1-rq4_landscape/analysis_report.md"
 README = ROOT / "README.md"
-BRIEF = ROOT / "docs/presentation/PHASE4_PRESENTATION_BRIEF.md"
+BRIEF = ROOT / "docs/history/phase4_presentation_brief.md"
 IMAGE_LINK = re.compile(r"!?(?:\[[^\]]*\])\(([^)]+\.png)\)")
 
 

@@ -170,9 +170,9 @@ Kiểm toán ban đầu yêu cầu bài dẫn lịch sử cũng đủ điều ki
 
 Điểm topic do OpenAlex sinh là tín hiệu phân loại nguồn, không phải mức độ đúng theo chuyên gia. Primary-topic ép bài giao thoa vào một lớp dù secondary topics mô tả thêm khía cạnh. Thiếu abstract theo chủ đề làm giảm tập đủ điều kiện ML không đồng đều, nên support sau lọc không phản ánh prevalence dân số. Cặp T10028/T10181 có nhầm lẫn hai chiều trong validation, tương thích với ranh giới mờ nhưng cần người chấm độc lập để khẳng định [12].
 
-![Thiếu abstract theo chủ đề OpenAlex được chọn; tập gốc 2020–2024 và mẫu số theo từng lớp.](../../reports/finalization_p2/figures/rq6_abstract_missingness.png)
+![Thiếu abstract theo chủ đề OpenAlex được chọn; tập gốc 2020–2024 và mẫu số theo từng lớp.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_abstract_missingness.png)
 
-![Mức chồng lắp nhãn OpenAlex trong tập phân tích RQ6; không phải mức đồng thuận của chuyên gia.](../../reports/finalization_p2/figures/rq6_topic_cooccurrence.png)
+![Mức chồng lắp nhãn OpenAlex trong tập phân tích RQ6; không phải mức đồng thuận của chuyên gia.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_topic_cooccurrence.png)
 
 ## 6. Phương pháp học máy
 
@@ -205,7 +205,7 @@ Bản thảo ngoài 14 lớp có thể bị ép vào lớp sai nếu chỉ dùng
 
 Các giá trị thuộc cùng tập validation 681 bài trong danh mục, ngoại trừ đối chiếu mở rộng/chỉ-gốc dùng cùng tập 2024 nhưng hai tập huấn luyện khác nhau [9]. Khoảng bootstrap ghép cặp 500 lần cho hiệu macro-F1 SVM mở rộng trừ chỉ-gốc là [0,0084; 0,0527]; đây không phải độ bất định của nhãn bạc hay quá trình lấy mẫu tổng thể. 82/681 dự đoán SVM không trùng nhãn chính OpenAlex; 48/82 nhãn dự đoán xuất hiện ở chủ đề thứ cấp, một dấu hiệu mơ hồ chứ không xác nhận đúng.
 
-![Đối chiếu mô hình trên tập phát triển 2024; nhãn mục tiêu do OpenAlex gán.](../../reports/figures/finalization_p3/model_comparison.png)
+![Đối chiếu mô hình trên tập phát triển 2024; nhãn mục tiêu do OpenAlex gán.](../../reports/figures/topic_model/model_comparison.png)
 
 Đánh giá open-set phát triển chia theo nhóm phiên bản: 738 bài hiệu chỉnh và 1.105 bài kiểm tra nội bộ (408 trong danh mục, 697 ngoài). Ngưỡng biên cố định −0,22227267687798036 đặt để giới hạn chấp nhận nhầm ngoài danh mục ≤20% trên hiệu chỉnh. Trên nhóm kiểm tra nội bộ, chấp nhận đúng phạm vi 83,09%, chấp nhận nhầm ngoài danh mục **21,66%**, AUROC 0,8919, tỷ lệ chấp nhận đúng chủ đề / mọi bài đủ điều kiện **28,33%** [9]. Mục tiêu 20% không đạt trên đánh giá phát triển. Kết quả trên tập kiểm thử 2025 được trình bày ở mục 7.4.
 
@@ -213,9 +213,9 @@ Các giá trị thuộc cùng tập validation 681 bài trong danh mục, ngoạ
 
 Macro-F1 0,8808 không bảo đảm đồng đều: T10181 có 36 bài validation và F1 0,7042; T10028 có 84 bài, F1 0,8000; T10331 có 22 bài, F1 0,8182 [9]. Những mẫu số nhỏ làm ước lượng theo lớp dao động mạnh. Trong 82/681 trường hợp không trùng nhãn chính, 48 nhãn dự đoán có mặt trong danh sách chủ đề phụ. Dấu hiệu này phù hợp với chồng lắp chủ đề, nhưng không thể chấm mô hình đúng chỉ vì nhãn phụ có mặt. Ma trận nhầm lẫn cũng có lỗi hướng hai chiều T10181↔T10028 (7 mỗi chiều), một cặp cần ưu tiên cho chấm ngữ nghĩa độc lập.
 
-![Ma trận nhầm lẫn Linear SVM trên 681 bài trong danh mục năm 2024; hàng/cột theo nhãn bạc OpenAlex.](../../reports/figures/finalization_p3/confusion.png)
+![Ma trận nhầm lẫn Linear SVM trên 681 bài trong danh mục năm 2024; hàng/cột theo nhãn bạc OpenAlex.](../../reports/figures/topic_model/confusion.png)
 
-![F1 theo lớp của mô hình SVM trên tập phát triển 2024; các lớp hỗ trợ nhỏ cần đọc thận trọng.](../../reports/figures/finalization_p3/per_class_f1.png)
+![F1 theo lớp của mô hình SVM trên tập phát triển 2024; các lớp hỗ trợ nhỏ cần đọc thận trọng.](../../reports/figures/topic_model/per_class_f1.png)
 
 ### 7.2 Mở rộng dữ liệu và bất định
 
@@ -225,7 +225,7 @@ SVM chỉ mẫu lịch sử gốc đạt macro-F1 0,8506, SVM huấn luyện tr�
 
 Ngưỡng được chọn từ 738 bài calibration để nhắm tỷ lệ nhận nhầm ngoài danh mục không quá 20%. Khi áp dụng cố định cho 1.105 bài đánh giá nội bộ, kết quả 21,66% vượt mục tiêu; khoảng bootstrap xấp xỉ [18,8%; 24,6%] chứa cả vùng trên mức mục tiêu. AUROC 0,8919 mô tả khả năng xếp hạng trong/ngoài danh mục qua mọi ngưỡng, không bảo đảm ngưỡng thực tế an toàn. Tỷ lệ 28,33% là số bài được chấp nhận **và** gán đúng nhãn bạc chia cho toàn bộ 1.105 bài, không phải accuracy trên các bài đã chấp nhận. Bộ OTHER dùng Logistic Regression có một số chỉ số tốt hơn nhưng là phân tích thăm dò, không làm thay đổi bundle đã đóng băng. Mô hình được giữ ở chế độ hỗ trợ có xác nhận [9].
 
-![Đường ROC open-set trên dữ liệu phát triển 2024; kết quả kiểm thử 2025 ở mục 7.4.](../../reports/figures/finalization_p3/open_set_roc.png)
+![Đường ROC open-set trên dữ liệu phát triển 2024; kết quả kiểm thử 2025 ở mục 7.4.](../../reports/figures/topic_model/open_set_roc.png)
 
 ### 7.4 Kiểm thử thời gian 2025 (chạy một lần)
 
@@ -359,14 +359,14 @@ Các cổng khoa học độc lập với UI gồm: xác minh checksum trang raw
 
 [6] scikit-learn, “LinearSVC,” tài liệu chính thức. https://scikit-learn.org/stable/modules/generated/sklearn.svm.LinearSVC.html
 
-[7] Dự án, `reports/PHASE5_FINAL_DECISION.md` và `reports/PHASE5_REFERENCE_EDA_REPORT.md`, phiên bản repository này.
+[7] Dự án, `reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md` và `reports/research/3_rq5_references/PHASE5_REFERENCE_EDA_REPORT.md`, phiên bản repository này.
 
-[8] Dự án, `reports/PHASE2_COLLECTION_REPORT.md` và manifest thu thập đã kiểm chứng, phiên bản repository này.
+[8] Dự án, `reports/research/1_data_collection/collection_report.md` và manifest thu thập đã kiểm chứng, phiên bản repository này.
 
-[9] Dự án, `reports/FINALIZATION_P3_FINAL_ML_REPORT.md`, `FINALIZATION_P3_OPEN_SET_EVALUATION.md`, phiên bản repository này.
+[9] Dự án, `reports/topic_model/final_report.md`, `reports/topic_model/open_set_evaluation.md`, phiên bản repository này.
 
-[10] Dự án, `docs/DATA_DICTIONARY.md` và `docs/FINALIZATION_P2_WEB_DATA_CONTRACT.md`, phiên bản repository này.
+[10] Dự án, `docs/05_data_dictionary.md` và `docs/history/protocols/FINALIZATION_P2_WEB_DATA_CONTRACT.md`, phiên bản repository này.
 
-[11] Dự án, `reports/PHASE4_ANALYSIS_REPORT.md` và gói dữ liệu web Phase 2 cuối, phiên bản repository này.
+[11] Dự án, `reports/research/2_rq1-rq4_landscape/analysis_report.md` và gói dữ liệu web Phase 2 cuối, phiên bản repository này.
 
-[12] Dự án, `reports/FINALIZATION_P2_RQ6_TOPIC_LABEL_ANALYSIS.md`, phiên bản repository này.
+[12] Dự án, `reports/research/4_rq6_topic_labels/label_reliability_analysis.md`, phiên bản repository này.

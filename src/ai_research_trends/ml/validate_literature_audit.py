@@ -32,7 +32,7 @@ def verify_audit(directory: Path, processed_dir: Path, report_dir: Path,
             # The immutable run report keeps its original checksum. The
             # published report was relocated two levels below reports/;
             # only its figure links are rebased for GitHub presentation.
-            published = report_dir / "research/phase5" / name
+            published = report_dir / "research/3_rq5_references" / name
             expected_text = path.read_text(encoding="utf-8").replace(
                 "(figures/phase5/", "(../../figures/phase5/")
             if published.read_text(encoding="utf-8") != expected_text:

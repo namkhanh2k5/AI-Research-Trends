@@ -12,6 +12,8 @@ import hashlib
 import json
 from pathlib import Path
 
+from ai_research_trends.artifact_paths import relocated
+
 ROOT = Path(__file__).resolve().parents[3]
 MAP = Path("data/analysis/phase6/manifest.json")
 
@@ -48,6 +50,8 @@ def resolve_historical_path(path: str | Path, root: Path = ROOT) -> Path:
     direct = root / value
     if direct.exists():
         return direct
+    if (root / relocated(value)).exists():
+        return root / relocated(value)
     for stage in _stages(root):
         old = Path(stage["original_dir"])
         if value == old / "manifest.json":

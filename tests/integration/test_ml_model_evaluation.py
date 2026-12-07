@@ -178,7 +178,7 @@ def test_local_verified_runs_and_inference_when_available():
 
 def test_published_development_figures_and_markdown_links():
     root = Path(__file__).resolve().parents[2]
-    gallery = root / "reports/figures/finalization_p3"
+    gallery = root / "reports/figures/topic_model"
     manifest = json.loads((gallery / "manifest.json").read_text())
     assert manifest["status"] == "complete"
     assert manifest["source_scope"].startswith("2024 development")
@@ -188,7 +188,7 @@ def test_published_development_figures_and_markdown_links():
         assert path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         assert path.stat().st_size == record["bytes"] and record["bytes"] > 1000
         assert file_sha256(path) == record["sha256"]
-    for markdown in [root / "README.md", *root.glob("reports/machine_learning/FINALIZATION_P3_*.md")]:
+    for markdown in [root / "README.md", *root.glob("reports/topic_model/*.md")]:
         content = markdown.read_text()
         for relative in re.findall(r"\]\(([^)]+\.png)\)", content):
             assert (markdown.parent / relative).is_file(), f"Broken figure link: {markdown}: {relative}"

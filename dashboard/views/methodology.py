@@ -37,7 +37,7 @@ st.dataframe(pd.DataFrame(comparison["methods"]), hide_index=True, column_config
 st.caption(f"Same {comparison['validation_in_catalogue']} original-sample 2024 in-catalogue works; macro-F1 and "
            f"accuracy measure agreement with OpenAlex silver labels, not independent topic truth. Source SHA-256 "
            f"{comparison['source_sha256']}.")
-published_figure("reports/figures/finalization_p3/model_comparison.png",
+published_figure("reports/figures/topic_model/model_comparison.png",
                  "Published model comparison on the same 681 in-catalogue 2024 development works.")
 st.subheader("Training expansion ablation and classwise errors")
 original_svm = next(item for item in comparison["methods"] if item["name"] == "Linear SVM · original only")
@@ -50,10 +50,10 @@ st.write(f"The expanded training set has {comparison['training_original_selected
          f"[{low_diff:.4f}, {high_diff:.4f}]. It does not address silver-label error or future-year generalization.")
 left, right = st.columns(2)
 with left:
-    published_figure("reports/figures/finalization_p3/per_class_f1.png",
+    published_figure("reports/figures/topic_model/per_class_f1.png",
                      "Per-class F1 against OpenAlex primary-topic labels; class denominators vary.")
 with right:
-    published_figure("reports/figures/finalization_p3/confusion.png",
+    published_figure("reports/figures/topic_model/confusion.png",
                      "Confusion matrix on the 2024 in-catalogue development set; disagreements may reflect "
                      "overlapping labels.")
 st.subheader("Open-set rejection · 2024 development only")
@@ -66,7 +66,7 @@ st.write(f"Threshold calibration used {open_set['calibration_n']} works; a separ
          f"{open_set['evaluation_outside_catalogue']} outside). The frozen SVM-margin threshold is "
          f"{open_set['threshold']:.6f}; margins are not probabilities. Correct accepted placement across all eligible "
          f"evaluation works was {open_set['end_to_end_correct_placement']:.1%}.")
-published_figure("reports/figures/finalization_p3/open_set_roc.png",
+published_figure("reports/figures/topic_model/open_set_roc.png",
                  "2024 development open-set ROC; the 2025 hold-out result is reported below.", width=560)
 st.warning(f"The 20% outside false-acceptance calibration target was not met on the 2024 evaluation group (observed "
            f"{open_set['outside_false_acceptance']:.2%}). Model selection also used 2024 development results; the 2024 "
@@ -107,7 +107,7 @@ st.write(f"No independent human semantic review was performed; metrics measure a
          f"local research prototype; private artifacts and redistribution rights prevent a public deployment claim.")
 reports = (
     ("Download academic report (PDF)", ROOT / "deliverables/report/FINAL_ACADEMIC_REPORT.pdf", "application/pdf"),
-    ("Download Phase 3 ML report (Markdown)", ROOT / "reports/machine_learning/FINALIZATION_P3_FINAL_ML_REPORT.md",
+    ("Download Phase 3 ML report (Markdown)", ROOT / "reports/topic_model/final_report.md",
      "text/markdown"),
 )
 for column, (label, path, mime) in zip(st.columns(len(reports)), reports):

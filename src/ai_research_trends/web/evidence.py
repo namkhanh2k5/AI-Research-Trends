@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-EVIDENCE = ROOT / "reports/FINALIZATION_P4_RESEARCH_EVIDENCE.json"
+EVIDENCE = ROOT / "reports/web_app/research_evidence.json"
 
 
 def load_published_evidence(path: Path = EVIDENCE) -> dict:

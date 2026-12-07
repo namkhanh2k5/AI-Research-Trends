@@ -1,28 +1,50 @@
-# Research report index
+# Reports
 
-Start with the [project overview](../docs/PROJECT_OVERVIEW.md), not a historical
-handoff. These are the current research entry points; time-stamped stage and
-audit reports remain as provenance where they contain distinct evidence.
+Every result in this project has a report here. If you read only one per
+question, read the **bold** one.
 
-| Stage | Current entry point | Evidence scope |
-| --- | --- | --- |
-| Design/Phase 1 | [Feasibility](research/phase1/data_feasibility.md), [pre-collection gate](research/phase1/PRE_PHASE2_REVIEW.md) | Defined AI/CV frame, early API snapshot and sampling decision |
-| Phase 2 collection | [Collection report](research/phase2/PHASE2_COLLECTION_REPORT.md) | Original 12,000-work sample and complete population aggregate |
-| Phase 3 preprocessing | [Quality report](research/phase3/PHASE3_DATA_QUALITY_REPORT.md) | Eight original normalized Parquet tables |
-| Phase 4 EDA | [Academic analysis](research/phase4/PHASE4_ANALYSIS_REPORT.md) | RQ1–RQ4; [published figures](figures/phase4) |
-| Phase 5 reference network | [Final NO-GO decision](research/phase5/PHASE5_FINAL_DECISION.md) | RQ5 citation-recommendation feasibility, not the separate text-search feature |
-| Phase 6 topics | [Unified report](phase6/PHASE6_REPORT.md) | RQ6 pilot, expanded validation and integrated ML distinction |
-| Final ML development | [Model report](machine_learning/FINALIZATION_P3_FINAL_ML_REPORT.md), [2025 hold-out result](machine_learning/FINALIZATION_P3_FINAL_TEST_STATUS.md) | Frozen silver-label model, 2024 development evaluation and single 2025 test |
-| Final app | [Delivery report](application/FINALIZATION_P4_FINAL_DELIVERY_REPORT.md), [web guide](../docs/WEB_APPLICATION.md) | Local research explorer and limitations |
+## Research questions
 
-The `finalization_p*` reports document **software/integration stages**, not
-renumbered original research phases. Their historical snapshots may call the
-2025 test sealed or human review pending. Both are superseded: human review was
-withdrawn and 2025 was evaluated once on 2026-11-20. See
-[current limitations](../docs/RESEARCH_METHODOLOGY.md).
+| Question | Start here | Also in the folder |
+|---|---|---|
+| Data: what was collected and how clean it is | **[Collection report](research/1_data_collection/collection_report.md)** | [Data quality report](research/1_data_collection/data_quality_report.md) |
+| RQ1 publication trends · RQ2 citations · RQ3 Open Access · RQ4 collaboration | **[Analysis report](research/2_rq1-rq4_landscape/analysis_report.md)** | 22 figures in [figures/phase4/](figures/phase4/) |
+| RQ5 reference network | **[Final decision (no-go)](research/3_rq5_references/PHASE5_FINAL_DECISION.md)** | [Reference EDA](research/3_rq5_references/PHASE5_REFERENCE_EDA_REPORT.md) and the feasibility, pilot and retrieval studies behind the decision |
+| RQ6 topic labels | **[RQ6 report](research/4_rq6_topic_labels/rq6_report.md)** | [Label reliability](research/4_rq6_topic_labels/label_reliability_analysis.md), [classification feasibility](research/4_rq6_topic_labels/classification_feasibility.md), [catalogue validation](research/4_rq6_topic_labels/topic_catalogue_validation.md) |
 
-Reports and protocols written before 2026-11-04 may also describe runs, data or
-the model binary as Git-ignored or local-only. Since commit `811e98f`
-(2026-11-04) the retained artifacts and the frozen model are tracked with Git
-LFS. Only the rebuildable Paper Discovery index and the mutable application sync
-store remain Git-ignored.
+The [research/](research/README.md) folder is numbered in the order the work was done.
+
+## The topic classifier
+
+| Topic | Report |
+|---|---|
+| Overview: development and the 2025 hold-out | **[Model report](topic_model/final_report.md)** |
+| The single 2025 test | [2025 hold-out result](topic_model/final_test_2025.md) |
+| How the training data was built | [topic_model/training_data/](topic_model/README.md#training-data) |
+
+[topic_model/README.md](topic_model/README.md) lists every model report in reading order.
+
+## The web app
+
+- [Paper discovery evaluation](web_app/paper_discovery_evaluation.md): what the
+  text-similarity paper search can and cannot do. It has no human relevance
+  judgements.
+- [research_evidence.json](web_app/research_evidence.json): the small set of
+  verified numbers that the dashboard displays.
+
+## Figures and history
+
+- [figures/](figures/README.md): published PNG figures, grouped by topic.
+- [history/](history/README.md): planning, process and audit reports written
+  along the way. They are kept as a record and are not current.
+
+## Reading older reports
+
+- Reports written before 2026-11-20 may say that the 2025 test is sealed or
+  that human review is pending. Both are out of date: the 2025 hold-out was
+  evaluated once on 2026-11-20, and human review was withdrawn.
+- Reports written before 2026-11-04 may describe runs or the model as
+  Git-ignored. Since then they are tracked with Git LFS. Only the rebuildable
+  paper-search index and the local sync store remain Git-ignored.
+- Paths changed in the December 2026 reorganization; see
+  [relocations](../docs/history/relocations.md).

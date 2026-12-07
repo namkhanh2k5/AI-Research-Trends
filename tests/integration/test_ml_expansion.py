@@ -274,7 +274,7 @@ def test_plan_rebuild_rejects_tampered_allocation(tmp_path):
 
 
 def test_published_aggregate_package_has_no_record_level_work_ids():
-    root=Path("reports/finalization_p1")
+    root=Path("reports/topic_model/training_data/tables")
     manifest=json.loads((root/"reproducibility_manifest.json").read_text())
     assert manifest["status"]=="complete" and manifest["no_record_level_abstracts_or_heldout_labels"]
     assert manifest["verified_raw_records"]==2515

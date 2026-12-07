@@ -74,7 +74,7 @@ def main(argv: list[str]|None=None) -> int:
     make.add_argument("--integrated",type=Path,required=True)
     make.add_argument("--rerun",type=Path,required=True)
     make.add_argument("--rq6",type=Path,required=True)
-    make.add_argument("--published",type=Path,default=Path("reports/finalization_p2"))
+    make.add_argument("--published",type=Path,default=Path("reports/research/4_rq6_topic_labels/label_audit"))
     make.add_argument("--human",type=Path,required=True)
     make.add_argument("--topic-population",type=Path,required=True)
     make.add_argument("--web",type=Path,required=True)

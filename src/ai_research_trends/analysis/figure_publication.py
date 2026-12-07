@@ -89,7 +89,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Publish verified Phase 4 PNGs without altering the run")
     parser.add_argument("analysis_dir", type=Path)
     parser.add_argument("--published-dir", type=Path, default=Path("reports/figures/phase4"))
-    parser.add_argument("--manifest", type=Path, default=Path("reports/PHASE4_FIGURE_PUBLICATION.json"))
+    parser.add_argument("--manifest", type=Path, default=Path("reports/figures/phase4_figure_publication.json"))
     args = parser.parse_args(argv)
     result = publish_figures(args.analysis_dir, args.published_dir, args.manifest)
     print(json.dumps({"figure_count": result["figure_count"],
