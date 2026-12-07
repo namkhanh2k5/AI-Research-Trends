@@ -46,6 +46,20 @@ def application_artifacts(config_path: Path = _APPLICATION_CONFIG) -> dict[str, 
     return resolved
 
 
+def application_sync_stale_hours(config_path: Path = _APPLICATION_CONFIG) -> float:
+    """Hours after the last successful sync before the app warns (default 48).
+
+    Kept in the checked config so it matches the documented sync schedule
+    without depending on a shell profile; ``AI_TRENDS_SYNC_STALE_HOURS`` still
+    overrides it for one process.
+    """
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    value = config.get("sync_stale_hours", 48) if isinstance(config, dict) else 48
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 1 <= value <= 8760:
+        raise ValueError("sync_stale_hours must be a number from 1 to 8760")
+    return float(value)
+
+
 def repository_root(run_dir: Path) -> Path:
     """Find the checkout owning a versioned run, never a different local clone."""
     directory = run_dir.resolve()

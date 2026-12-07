@@ -1,0 +1,15 @@
+[Unit]
+Description=Attempt AI Research Trends model retraining once per quarter
+
+[Timer]
+# Daily from the 15th to the 28th of the month after each quarter. The first
+# day gives the 14-day sync time to cover the quarter's last date; later days
+# retry after a sleeping laptop or a late sync. openalex-refresh-model makes
+# one attempt per quarter and exits early once a candidate or skip record exists.
+OnCalendar=*-01,04,07,10-15..28 05:15:00
+Persistent=true
+RandomizedDelaySec=10min
+Unit=ai-research-trends-model.service
+
+[Install]
+WantedBy=timers.target

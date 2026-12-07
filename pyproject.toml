@@ -103,6 +103,9 @@ openalex-final-ml-diagnostics = "ai_research_trends.ml.final_diagnostics:main"
 openalex-restore-local-artifact = "ai_research_trends.web.restore_artifacts:main"
 openalex-paper-discovery = "ai_research_trends.web.paper_discovery:main"
 openalex-sync-application = "ai_research_trends.web.sync:main"
+openalex-sync-if-due = "ai_research_trends.web.scheduled_sync:main"
+openalex-refresh-model = "ai_research_trends.ml.quarterly_refresh:main"
+openalex-prune-application-sync = "ai_research_trends.web.sync_retention:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

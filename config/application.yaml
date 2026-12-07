@@ -5,3 +5,6 @@ artifacts:
   web_data: data/artifacts/web/topic_explorer
   model_bundle: models/topic_placement_v2
   paper_discovery: data/artifacts/web/paper_discovery
+# The application sync runs every 14 days (deploy/systemd/); warn only after
+# 15 days without success. AI_TRENDS_SYNC_STALE_HOURS overrides this.
+sync_stale_hours: 360
