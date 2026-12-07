@@ -1,23 +1,28 @@
-"""Quarterly, evaluation-gated *candidate* retraining from post-2025 sync data.
+"""Quarterly, evaluation-gated model refresh from post-2025 sync data.
 
-Never reads the 2025 final test or replaces the frozen deployed bundle. A
-candidate requires a complete prior quarter, genuinely new training rows and
-an independent recent evaluation split. OpenAlex topics remain silver labels.
+Never reads the 2025 final test or replaces the frozen bundle. Promotion
+changes only an atomic active pointer after separate temporal calibration and
+evaluation gates. OpenAlex topics remain silver labels.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
+import shutil
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
 from ai_research_trends.ml.final_experiments import INTEGRATED
+from ai_research_trends.ml.model_activation import active_model, promote, verify_candidate
 from ai_research_trends.ml.integrate_topic_data import quality_status
 from ai_research_trends.ml.topic_final_validation import make_pipeline
 from ai_research_trends.ml.topic_pilot import clean_text, title_key
@@ -28,10 +33,48 @@ BASE_MODEL = Path("models/topic_placement_v2")
 DEFAULT_OUTPUT = Path("data/application/model_refresh")
 
 
+class RefreshSkipped(ValueError):
+    """A deterministic data shortfall for this quarter; retrying will not help.
+
+    Integrity failures and a sync that has not yet reached the quarter end stay
+    plain ``ValueError`` so the daily retry window tries again.
+    """
+
+
 def prior_quarter(today: date) -> tuple[date, date]:
     current = date(today.year, 1 + 3 * ((today.month - 1) // 3), 1)
     end = current - timedelta(days=1)
     return date(end.year, 1 + 3 * ((end.month - 1) // 3), 1), end
+
+
+def covered_from(sync_root: Path) -> date | None:
+    """First publication date of the completed sync coverage.
+
+    The collector never skips a date after its first checkpoint, so coverage is
+    contiguous from the earliest completed run's window start.
+    """
+    starts = []
+    for path in (sync_root / "runs").glob("sync_*/manifest.json"):
+        manifest = json.loads(path.read_text())
+        if manifest.get("status") == "complete":
+            starts.append(date.fromisoformat(manifest["window_start"]))
+    return min(starts, default=None)
+
+
+def _quarter_name(start: date, end: date) -> str:
+    return f"candidate_{start:%Y%m%d}_{end:%Y%m%d}"
+
+
+def _skip_record(output_root: Path, start: date, end: date) -> Path:
+    return output_root / f"skipped_{start:%Y%m%d}_{end:%Y%m%d}.json"
+
+
+def _write_json_atomic(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".tmp_", delete=False) as stream:
+        json.dump(payload, stream, indent=2)
+        stream.write("\n")
+    Path(stream.name).replace(path)
 
 
 def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
@@ -84,13 +127,13 @@ def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
 def evaluate_candidate(fit: pd.DataFrame, holdout: pd.DataFrame, classes: list[str],
                        baseline, *, min_new: int = 100, min_holdout_per_class: int = 3) -> tuple[object, dict]:
     if int(fit.source.eq("application_2026_plus").sum()) < min_new:
-        raise ValueError("Insufficient new pre-holdout training examples")
+        raise RefreshSkipped("Insufficient new pre-holdout training examples")
     selected = holdout.loc[holdout.primary_topic_id.isin(classes)].copy()
     support = selected.primary_topic_id.value_counts()
     if any(int(support.get(topic, 0)) < min_holdout_per_class for topic in classes):
-        raise ValueError("Recent holdout does not cover all fourteen classes")
+        raise RefreshSkipped("Recent holdout does not cover all fourteen classes")
     if len(holdout) < 100 or len(selected) < 70:
-        raise ValueError("Recent holdout too small for a candidate comparison")
+        raise RefreshSkipped("Recent holdout too small for a candidate comparison")
     if set(fit.work_id) & set(holdout.work_id):
         raise ValueError("Leakage between training and holdout")
     model = make_pipeline("linear_svm", 1.0)
@@ -108,16 +151,127 @@ def evaluate_candidate(fit: pd.DataFrame, holdout: pd.DataFrame, classes: list[s
                    "warning": "OpenAlex silver-label agreement, not independent human semantic accuracy"}
 
 
+def split_recent_holdout(holdout: pd.DataFrame, classes: list[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Deterministic split; unlabelled/malformed topics are not outside labels."""
+    if holdout.work_id.duplicated().any():
+        raise ValueError("Duplicate IDs in recent holdout")
+    valid_topic = holdout.primary_topic_id.map(
+        lambda value: isinstance(value, str) and re.fullmatch(r"https://openalex\.org/T\d+", value) is not None)
+    holdout = holdout.loc[valid_topic].copy()
+    labelled = holdout.assign(_group=holdout.primary_topic_id.where(
+        holdout.primary_topic_id.isin(classes), "OUTSIDE"))
+    calibration, evaluation = [], []
+    for _, group in labelled.groupby("_group", sort=True):
+        ordered = group.assign(_hash=group.work_id.map(
+            lambda item: hashlib.sha256(str(item).encode()).hexdigest()))
+        ordered = ordered.sort_values(["_hash", "work_id"])
+        calibration.extend(ordered.iloc[::2].index.tolist())
+        evaluation.extend(ordered.iloc[1::2].index.tolist())
+    cal = holdout.loc[calibration].sort_values("work_id").copy()
+    eva = holdout.loc[evaluation].sort_values("work_id").copy()
+    if set(cal.work_id) & set(eva.work_id):
+        raise ValueError("Calibration and evaluation overlap")
+    for frame in (cal, eva):
+        selected = frame.primary_topic_id.isin(classes)
+        if len(frame) < 100 or selected.sum() < 70 or (~selected).sum() < 20:
+            raise RefreshSkipped("Recent quarter lacks independent selected/outside evaluation support")
+        support = frame.loc[selected, "primary_topic_id"].value_counts()
+        if any(int(support.get(topic, 0)) < 3 for topic in classes):
+            raise RefreshSkipped("Recent quarter lacks three examples per class in each split")
+    return cal, eva
+
+
+def evaluate_promotion(candidate, incumbent, calibration: pd.DataFrame,
+                       evaluation: pd.DataFrame, classes: list[str],
+                       incumbent_threshold: float) -> tuple[dict, float, float]:
+    """Calibrate margin on one split; apply unchanged to an independent split."""
+    if ("work_id" in calibration and "work_id" in evaluation and
+            set(calibration.work_id) & set(evaluation.work_id)):
+        raise ValueError("Calibration/evaluation Work ID overlap")
+    cal_scores = np.asarray(candidate.decision_function(calibration.text.tolist())).max(axis=1)
+    if not np.isfinite(cal_scores).all() or not np.isfinite(incumbent_threshold):
+        raise ValueError("Non-finite calibration margin or incumbent threshold")
+    cal_outside = cal_scores[~calibration.primary_topic_id.isin(classes).to_numpy()]
+    # Strictly above the 80th percentile order statistic gives <=20% empirical
+    # false acceptance even when many margins are tied.
+    ordered = np.sort(cal_outside)
+    boundary = ordered[max(0, int(np.ceil(0.8 * len(ordered))) - 1)]
+    threshold = float(np.nextafter(boundary, np.inf))
+    selected_scores = cal_scores[calibration.primary_topic_id.isin(classes).to_numpy()]
+    floor = float(min(np.quantile(selected_scores, 0.25), np.nextafter(threshold, -np.inf)))
+    selected = evaluation.primary_topic_id.isin(classes).to_numpy()
+    y = evaluation.primary_topic_id.to_numpy()
+    text = evaluation.text.tolist()
+    candidate_scores = np.asarray(candidate.decision_function(text)).max(axis=1)
+    incumbent_scores = np.asarray(incumbent.decision_function(text)).max(axis=1)
+    if not np.isfinite(candidate_scores).all() or not np.isfinite(incumbent_scores).all():
+        raise ValueError("Non-finite evaluation margin")
+    candidate_predictions = np.asarray(candidate.predict(text))
+    incumbent_predictions = np.asarray(incumbent.predict(text))
+    candidate_accept = candidate_scores >= threshold
+    incumbent_accept = incumbent_scores >= incumbent_threshold
+    def rate(mask: np.ndarray) -> float:
+        return float(np.mean(mask))
+    candidate_fpr = rate(candidate_accept[~selected])
+    incumbent_fpr = rate(incumbent_accept[~selected])
+    candidate_correct = rate((candidate_predictions[selected] == y[selected]) & candidate_accept[selected])
+    incumbent_correct = rate((incumbent_predictions[selected] == y[selected]) & incumbent_accept[selected])
+    candidate_f1 = float(f1_score(y[selected], candidate_predictions[selected],
+                                  labels=classes, average="macro", zero_division=0))
+    incumbent_f1 = float(f1_score(y[selected], incumbent_predictions[selected],
+                                  labels=classes, average="macro", zero_division=0))
+    gates = {"closed_set_macro_f1": candidate_f1 >= incumbent_f1 - 0.02,
+             "outside_false_acceptance": candidate_fpr <= 0.25 and candidate_fpr <= incumbent_fpr + 0.05,
+             "selected_acceptance": rate(candidate_accept[selected]) >= 0.50,
+             "correct_accepted": candidate_correct >= incumbent_correct - 0.02}
+    metrics = {"calibration_n": len(calibration), "evaluation_n": len(evaluation),
+               "calibration_outside_n": len(cal_outside), "evaluation_outside_n": int((~selected).sum()),
+               "candidate_macro_f1": candidate_f1, "incumbent_macro_f1": incumbent_f1,
+               "candidate_outside_false_acceptance": candidate_fpr,
+               "incumbent_outside_false_acceptance": incumbent_fpr,
+               "candidate_selected_acceptance": rate(candidate_accept[selected]),
+               "candidate_correct_accepted": candidate_correct,
+               "incumbent_correct_accepted": incumbent_correct,
+               "gates": gates, "promotion_gate_passed": all(gates.values()),
+               "caution": "2026+ OpenAlex silver labels are not independent human validation"}
+    return metrics, threshold, floor
+
+
 def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
-        as_of: date, *, execute: bool = False) -> dict:
+        as_of: date, *, execute: bool = False, promote_on_pass: bool = False,
+        web_dir: Path | None = None) -> dict:
     start, end = prior_quarter(as_of)
+    run_dir = output_root / _quarter_name(start, end)
+    skip_path = _skip_record(output_root, start, end)
     preview = {"quarter_start": start.isoformat(), "quarter_end": end.isoformat(),
                "execute": execute, "status": "dry_run" if not execute else "not_run"}
+    if run_dir.exists() or skip_path.exists():
+        # One attempt per quarter: the daily retry window must never retrain,
+        # overwrite a candidate, or re-litigate a recorded data shortfall.
+        return {**preview, "status": "already_attempted", "deployed": False,
+                "output_dir": str(run_dir if run_dir.exists() else skip_path)}
     if not execute:
         return preview
+    if promote_on_pass and web_dir is None:
+        raise ValueError("Web package path required for automatic promotion")
     state = read_sync_status(sync_root)
     if state is None or date.fromisoformat(state["window_end"]) < end:
+        # Transient: the 14-day sync may not have reached the quarter end yet.
         raise ValueError("Application sync has not covered the entire prior quarter")
+    try:
+        return _attempt(sync_root, integrated, base_dir, output_root, start, end, state,
+                        preview, run_dir, promote_on_pass=promote_on_pass, web_dir=web_dir)
+    except RefreshSkipped as exc:
+        record = {**preview, "status": "skipped", "reason": str(exc),
+                  "created_at_utc": datetime.now(timezone.utc).isoformat(),
+                  "uses_2025_final_test": False}
+        _write_json_atomic(skip_path, record)
+        return {**record, "deployed": False, "output_dir": str(skip_path)}
+
+
+def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
+             start: date, end: date, state: dict, preview: dict, run_dir: Path, *,
+             promote_on_pass: bool, web_dir: Path | None) -> dict:
     split = json.loads((integrated / "split_manifest.json").read_text())
     train_path = integrated / "train.parquet"
     if split.get("status") != "complete" or file_sha256(train_path) != split["outputs"]["train.parquet"]["sha256"]:
@@ -128,8 +282,11 @@ def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
             file_sha256(integrated / "split_manifest.json") != manifest.get("integrated_manifest_sha256") or
             file_sha256(base_dir / "model.joblib") != manifest["files"]["model.joblib"]["sha256"] or
             file_sha256(base_dir / "frozen_config.json") != manifest["files"]["frozen_config.json"]["sha256"] or
+            file_sha256(base_dir / "topic_catalogue.json") != manifest["files"]["topic_catalogue.json"]["sha256"] or
             frozen.get("model_family") != "linear_svm" or frozen.get("selected_parameter", {}).get("model__C") != 1.0):
         raise ValueError("Frozen baseline model is not the approved SVM")
+    if promote_on_pass and file_sha256(web_dir / "manifest.json") != manifest["web_manifest_sha256"]:
+        raise ValueError("Website data package differs from approved frozen baseline")
     classes = frozen["classes"]
     if len(classes) != 14 or len(set(classes)) != 14:
         raise ValueError("Frozen catalogue changed")
@@ -138,29 +295,79 @@ def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
         raise ValueError("Application source escapes sync root")
     if file_sha256(application_path) != state["application_sha256"]:
         raise ValueError("Application source checksum mismatch")
+    # Raises on a corrupt pointer: never train against an unknown incumbent.
+    active = active_model(output_root, web_dir)
+    first = covered_from(sync_root)
+    if first is None or first > start:
+        # The collector never backfills automatically, so this cannot heal by retrying.
+        raise RefreshSkipped(f"Application sync coverage starts {first}, after the "
+                             f"evaluation quarter start {start}; the quarter is incomplete")
     original = pd.read_parquet(train_path, columns=["work_id", "title", "abstract", "doi", "primary_topic_id", "publication_date"])
     application = pd.read_parquet(application_path, columns=["work_id", "title", "abstract", "doi", "primary_topic_id", "publication_date"])
     fit, holdout, counts = _source_rows(original, application, start, end, set(classes))
-    candidate, metrics = evaluate_candidate(fit, holdout, classes, joblib.load(base_dir / "model.joblib"))
-    if not metrics["candidate_not_worse_by_0_02"]:
-        raise ValueError("Candidate failed recent held-out macro-F1 gate")
+    calibration, evaluation = split_recent_holdout(holdout, classes)
+    counts["holdout_unlabelled_or_invalid_topic_n"] = len(holdout) - len(calibration) - len(evaluation)
+    frozen_model = joblib.load(base_dir / "model.joblib")
+    if active is None:
+        incumbent, incumbent_threshold = frozen_model, frozen["threshold"]
+        incumbent_info = {"incumbent_kind": "frozen_original",
+                          "incumbent_model_version": frozen.get("model_version")}
+    else:
+        active_config = json.loads((active / "frozen_config.json").read_text())
+        incumbent = joblib.load(active / "model.joblib")  # verified by active_model
+        if list(incumbent.named_steps["model"].classes_) != classes:
+            raise ValueError("Active model class order differs from frozen catalogue")
+        incumbent_threshold = active_config["threshold"]
+        incumbent_info = {"incumbent_kind": "active_quarterly",
+                          "incumbent_model_version": active_config["model_version"]}
+    candidate, _ = evaluate_candidate(fit, evaluation, classes, incumbent)
+    metrics, threshold, floor = evaluate_promotion(candidate, incumbent, calibration,
+                                                   evaluation, classes, incumbent_threshold)
+    metrics.update(incumbent_info)
+    if active is not None:
+        # Gate against the frozen original too, so successive promotions cannot
+        # each lose a little and drift below the evaluated baseline.
+        anchor, _, _ = evaluate_promotion(candidate, frozen_model, calibration,
+                                          evaluation, classes, frozen["threshold"])
+        metrics["frozen_anchor"] = {"macro_f1": anchor["incumbent_macro_f1"],
+                                    "outside_false_acceptance": anchor["incumbent_outside_false_acceptance"],
+                                    "correct_accepted": anchor["incumbent_correct_accepted"],
+                                    "gates": anchor["gates"]}
+        metrics["promotion_gate_passed"] = (metrics["promotion_gate_passed"]
+                                            and anchor["promotion_gate_passed"])
     output_root.mkdir(parents=True, exist_ok=True)
-    run_dir = output_root / f"candidate_{start:%Y%m%d}_{end:%Y%m%d}"
     if run_dir.exists():
         raise FileExistsError(f"Quarterly candidate is immutable: {run_dir}")
     with tempfile.TemporaryDirectory(prefix=".quarterly_", dir=output_root) as temp:
         stage = Path(temp)
         joblib.dump(candidate, stage / "model.joblib", compress=3)
-        result = {**preview, **counts, **metrics, "status": "candidate_requires_review",
+        config = {**frozen, "model_version": run_dir.name, "threshold": threshold,
+                  "confirmation_floor": floor,
+                  "training_source": "original 2020-2023 plus pre-quarter 2026+ application works",
+                  "validation_source": f"disjoint calibration/evaluation in {start} to {end}",
+                  "final_2025_test": "NOT_USED_FOR_REFRESH"}
+        (stage / "frozen_config.json").write_text(json.dumps(config, indent=2) + "\n")
+        shutil.copyfile(base_dir / "topic_catalogue.json", stage / "topic_catalogue.json")
+        files = {p.name: {"sha256": file_sha256(p), "bytes": p.stat().st_size}
+                 for p in stage.iterdir() if p.is_file()}
+        result = {**preview, **counts, **metrics, "status": "complete",
+                  "bundle_kind": "quarterly_refresh", "model_version": run_dir.name,
                   "created_at_utc": datetime.now(timezone.utc).isoformat(),
                   "training_source_sha256": file_sha256(train_path),
                   "application_source_sha256": file_sha256(application_path),
                   "baseline_model_sha256": file_sha256(base_dir / "model.joblib"),
-                  "candidate_model_sha256": file_sha256(stage / "model.joblib"),
-                  "uses_2025_final_test": False, "deployed": False}
+                  "candidate_model_sha256": files["model.joblib"]["sha256"],
+                  "web_manifest_sha256": manifest["web_manifest_sha256"],
+                  "files": files, "uses_2025_final_test": False,
+                  "promotion_requested": promote_on_pass,
+                  "activation_state": "read_active_json_pointer"}
         (stage / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
         stage.rename(run_dir)
-    return {**result, "output_dir": str(run_dir)}
+    if promote_on_pass and metrics["promotion_gate_passed"]:
+        verify_candidate(run_dir, web_dir)
+        promote(output_root, run_dir, web_dir)
+    return {**result, "deployed": promote_on_pass and metrics["promotion_gate_passed"],
+            "output_dir": str(run_dir)}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,10 +377,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-model", type=Path, default=BASE_MODEL)
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(timezone.utc).date())
-    parser.add_argument("--execute", action="store_true", help="Train a reviewed candidate if all gates pass")
+    parser.add_argument("--execute", action="store_true", help="Train a versioned candidate")
+    parser.add_argument("--promote-on-pass", action="store_true", help="Atomically activate only if all gates pass")
+    parser.add_argument("--web-dir", type=Path, default=Path("data/analysis/finalization_p2_web_data_20261101_v3"))
     args = parser.parse_args(argv)
     print(json.dumps(run(args.sync_root, args.integrated, args.base_model, args.output_root,
-                         args.as_of, execute=args.execute), indent=2))
+                         args.as_of, execute=args.execute, promote_on_pass=args.promote_on_pass,
+                         web_dir=args.web_dir), indent=2))
     return 0
 
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import hashlib
+import json
+import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,23 @@ DEFAULT_MODEL = _APPLICATION["model_bundle"]
 DEFAULT_DISCOVERY = _APPLICATION["paper_discovery"]
 
 
+def model_activation_status() -> dict:
+    """A failed active bundle is visible and falls back to the frozen model."""
+    from ai_research_trends.ml.model_activation import active_model
+    from ai_research_trends.ml.quarterly_refresh import DEFAULT_OUTPUT
+
+    if override := os.environ.get("AI_TRENDS_MODEL"):
+        return {"active": False, "model": override, "warning": None, "override": True}
+    web = Path(os.environ.get("AI_TRENDS_WEB_DATA", DEFAULT_WEB))
+    root = Path(os.environ.get("AI_TRENDS_MODEL_REFRESH_ROOT", DEFAULT_OUTPUT))
+    try:
+        active = active_model(root, web)
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        return {"active": False, "model": str(DEFAULT_MODEL), "warning": str(exc), "override": False}
+    return {"active": active is not None, "model": str(active or DEFAULT_MODEL),
+            "warning": None, "override": False}
+
+
 def current_2025_test_notice() -> str:
     """Current 2025 test status, separate from the historical frozen protocol."""
     return ("The frozen model was evaluated once on the 2025 temporal hold-out; git history "
@@ -23,8 +42,14 @@ def current_2025_test_notice() -> str:
 
 
 def artifact_paths() -> tuple[Path, Path]:
-    return (Path(os.environ.get("AI_TRENDS_WEB_DATA", DEFAULT_WEB)),
-            Path(os.environ.get("AI_TRENDS_MODEL", DEFAULT_MODEL)))
+    web = Path(os.environ.get("AI_TRENDS_WEB_DATA", DEFAULT_WEB))
+    if override := os.environ.get("AI_TRENDS_MODEL"):
+        return web, Path(override)
+    status = model_activation_status()
+    if status["warning"]:
+        warnings.warn(f"Active quarterly model unavailable; using frozen model: {status['warning']}",
+                      RuntimeWarning, stacklevel=2)
+    return web, Path(status["model"])
 
 
 def discovery_path() -> Path:
@@ -90,9 +115,14 @@ def load_research(path: Path | None = None) -> ResearchData:
 
 def load_model(model_path: Path | None = None, web_path: Path | None = None):
     from ai_research_trends.ml.final_inference import TopicPlacementService
+    from ai_research_trends.ml.model_activation import RefreshedTopicPlacementService
 
     web, model = artifact_paths()
-    return TopicPlacementService(model_path or model, web_path or web)
+    chosen = model_path or model
+    manifest = json.loads((chosen / "manifest.json").read_text())
+    if manifest.get("bundle_kind") == "quarterly_refresh":
+        return RefreshedTopicPlacementService(chosen, web_path or web)
+    return TopicPlacementService(chosen, web_path or web)
 
 
 def validate_draft(title: str, abstract: str) -> tuple[str, str]:

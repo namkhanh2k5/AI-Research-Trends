@@ -11,7 +11,7 @@ import streamlit as st
 
 from ai_research_trends.web.service import (
     artifact_paths, classify, current_2025_test_notice, discovery_path, doi_url, draft_fingerprint, load_discovery,
-    load_model, load_research, suggestion_message, sync_status, topic_brief,
+    load_model, load_research, model_activation_status, suggestion_message, sync_status, topic_brief,
 )
 from ai_research_trends.web.evidence import ROOT, load_published_evidence
 
@@ -205,6 +205,10 @@ def classify_page(data, web_path: Path, model_path: Path) -> None:
         for key in ("suggestion", "suggestion_fingerprint", "confirmed_topic", "manual_topic_choice",
                     "discovery_result", "discovery_fingerprint"):
             st.session_state.pop(key, None)
+
+    if st.session_state.get("active_model_path") not in (None, str(model_path)):
+        clear_draft_result()
+    st.session_state["active_model_path"] = str(model_path)
 
     title = st.text_input("Research title", max_chars=500, key="draft_title", on_change=clear_draft_result)
     abstract = st.text_area("Abstract", height=220, max_chars=20000, key="draft_abstract",
@@ -414,6 +418,14 @@ def main() -> None:
     page = st.sidebar.radio("Navigate", ["Home", "Research Landscape", "Topic Explorer", "Classify My Research", "Paper Explorer", "Methodology & Model Evaluation"])
     status = sync_status()
     st.sidebar.caption("Local verified artifacts · No OpenAlex API request during browsing")
+    model_status = model_activation_status()
+    if model_status["warning"]:
+        st.sidebar.warning("Quarterly model verification failed; using the frozen model. Check model-refresh logs.")
+    elif model_status["override"]:
+        st.sidebar.caption("Topic model: explicit local override")
+    else:
+        st.sidebar.caption("Topic model: verified quarterly refresh" if model_status["active"]
+                           else "Topic model: frozen original")
     if status:
         st.sidebar.caption(f"Last sync: {status['last_success_at_utc']}")
         st.sidebar.caption(f"Publication window through {status['window_end']} · app papers {status['application_rows']:,} · indexed {status['indexed_application_works']:,}")
