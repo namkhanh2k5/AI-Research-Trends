@@ -137,7 +137,8 @@ works, retrospective metadata updates and deletions can be missed. See the
 # After installing the package, restoring LFS inputs and building the original index:
 openalex-sync-application --help
 openalex-sync-if-due --help                  # 14-day successful-run cadence
-openalex-refresh-model --help                 # quarterly candidate, not auto-deployment
+openalex-refresh-model --help                 # quarterly candidate and gated auto-promotion
+openalex-prune-application-sync               # dry run: superseded sync snapshots to remove
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31  # daily-window dry run
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --execute
 # On interruption, use the incomplete run ID printed in its manifest:
@@ -145,19 +146,25 @@ openalex-sync-application --resume sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --max-records 
 ```
 
 For a local Ubuntu schedule, the repository provides a **14-day application
-sync** and a **three-month candidate-model refresh**. The first adds recent
-papers to the similarity-search index; the second trains a versioned candidate
-only after a complete recent quarter and an independent temporal comparison.
-It does **not** replace the frozen deployed classifier automatically. See
-[the scheduling and approval guide](docs/SCHEDULED_UPDATES.md). These local
-jobs are not enabled merely by installing the Python package.
+sync** and a **three-month model-refresh attempt**. The first adds recent
+papers to the similarity-search index. The second trains a versioned candidate
+and, when separate calibration/evaluation and open-set gates pass, atomically
+switches the website's active model pointer. If a gate fails, the current model
+stays active; if the active bundle fails verification, the website falls back
+to the original frozen model. Thus this is **conditional auto-promotion, not a
+guarantee of a new model every quarter**. Superseded sync snapshots are pruned
+after each successful sync, and an optional user service keeps the website
+running on `127.0.0.1:8501`. See
+[the scheduling and verification guide](docs/SCHEDULED_UPDATES.md). These
+local jobs are not enabled merely by installing the Python package.
 
 Set `OPENALEX_API_KEY` in ignored `.env` before `--execute`. The web app only
 reads the last validated index and never calls OpenAlex. No daily model
 retraining or automatic changes to the research trend charts occur.
 The app displays the last successful sync, latest covered publication date,
 application-paper count, and eligible indexed application-paper count. A stale
-warning defaults to 48 hours (`AI_TRENDS_SYNC_STALE_HOURS` overrides it).
+warning appears after `sync_stale_hours` in `config/application.yaml` (360, to
+match the 14-day sync); `AI_TRENDS_SYNC_STALE_HOURS` overrides it.
 For missed runs, dates are processed one day at a time; an oversized or failed
 day stops before later dates. See the [recovery and storage notes](docs/WEB_APPLICATION.md#optional-openalex-application-sync).
 

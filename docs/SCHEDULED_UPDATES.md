@@ -3,8 +3,10 @@
 The research snapshot (2020–2025), original 12,000 works, Phase 3/4 tables,
 2025 final-test result, and frozen `models/topic_placement_v2/` are immutable.
 These jobs operate only on the separate mutable application store and a
-versioned **candidate** model directory. They do not update population trend
-charts, re-open the final test, or replace the active model.
+versioned quarterly model directory. They do not update population trend
+charts or re-open the final test. When a new model passes the gates below,
+the website switches to it through an atomic local pointer; the original
+frozen bundle remains available as fallback.
 
 ## 1. Every 14 days: bounded application sync
 
@@ -34,14 +36,24 @@ cap. A long outage or oversized day stops and needs a reviewed manual backfill;
 the scheduler must never skip that date. This publication-date fallback is not
 full OpenAlex change-data capture. See [the detailed sync contract](WEB_APPLICATION.md#optional-openalex-application-sync).
 
-The normal Streamlit freshness warning is 48 hours; a 14-day schedule should
-use `AI_TRENDS_SYNC_STALE_HOURS=360` (15 days) for the *web process* while still
-monitoring failed sync jobs. This only changes the warning threshold; it does
-not make the data complete or current between runs.
+`config/application.yaml` sets `sync_stale_hours: 360` (15 days) to match this
+schedule, so the app warns only when a sync is actually overdue;
+`AI_TRENDS_SYNC_STALE_HOURS` overrides it for one process. This only changes the
+warning threshold; it does not make the data complete or current between runs.
+Still monitor failed sync jobs.
 
-## 2. Every three months: evaluated model candidate
+Each daily-window run stores a full cumulative snapshot and index, so the
+service then runs `openalex-prune-application-sync --keep 2 --execute`. This
+runs only after a successful check or sync, holds the sync lock, and removes
+only the snapshots and indexes of completed runs older than the newest two. It
+keeps the active state's files, every raw page, manifest and checkpoint, and
+every incomplete run, and appends each deletion to `retention_log.jsonl`. Run
+it without `--execute` to preview. See
+[the storage notes](WEB_APPLICATION.md#optional-openalex-application-sync).
 
-On the 15th of January/April/July/October, `openalex-refresh-model` attempts
+## 2. Every three months: evaluated model and conditional auto-promotion
+
+From the 15th of January/April/July/October, `openalex-refresh-model` attempts
 to train a new TF-IDF + Linear SVM (`C=1`) using the checksum-verified original
 2020–2023 training split plus eligible new application works **earlier** than
 the most recently completed calendar quarter. That quarter is an untouched
@@ -49,30 +61,71 @@ temporal holdout. Exact Work ID, DOI and normalized-title overlaps are excluded
 across train/holdout. Both sources use the original ML cohort's nonblank title,
 non-boilerplate and minimum 30-word abstract rule. No 2024 development labels or 2025 final-test labels are
 read. The frozen catalogue and approved baseline model are checksum-verified.
-The candidate needs at least 100 new training papers, at least 100 recent
-holdout papers including 70 selected-topic papers, at least three holdout
-papers per each of the 14 classes, and recent closed-set macro-F1 no more
-than 0.02 below the incumbent on the *same* holdout. Failing any gate raises
-an error and leaves the production model untouched. Passing writes an immutable
-candidate `model.joblib` plus a manifest under ignored
-`data/application/model_refresh/`.
+The recent quarter is deterministically divided into disjoint calibration and
+evaluation halves. Each half must contain at least 100 works, at least 70
+selected-topic works, at least 20 outside-catalogue works, and at least three
+works in each of the 14 classes. The fit set needs at least 100 new pre-quarter
+training papers. Works with missing or malformed primary-topic IDs are counted
+in the run manifest but excluded from both evaluation halves; they are **not**
+treated as outside-catalogue negatives. The SVM decision-margin rejection threshold is calibrated
+**only** on the calibration half. The evaluation half must then pass all gates:
+closed-set macro-F1 no more than 0.02 below the incumbent, outside false
+acceptance no more than 25% and no more than 5 percentage points above the
+incumbent, selected-topic acceptance at least 50%, and correctly accepted
+selected-topic placement no more than 2 percentage points below the incumbent.
+These are engineering guardrails, not independent semantic validation. A
+failure leaves the active model unchanged and records a non-promotable,
+immutable candidate for inspection.
+
+The incumbent is the currently active model. It is the frozen original until
+the first promotion, then the last promoted candidate. When a promoted model is
+the incumbent, the candidate must also pass the same comparative gates against
+the frozen original. Successive promotions therefore cannot each lose a little
+and drift below the evaluated baseline. A corrupt active pointer stops the run
+instead of training against an unknown incumbent.
+
+Each quarter gets **one attempt**. The timer fires daily from the 15th to the
+28th of the month after the quarter. Once a candidate directory or a
+`skipped_<start>_<end>.json` record exists for that quarter, later firings exit
+immediately. Failures are handled by type:
+
+- **Sync not yet at the quarter end:** retryable. The command exits non-zero
+  and the next daily firing tries again.
+- **Data shortfall:** recorded as a skip and not retried. This includes too
+  few new training works, a quarter below the support minimums, or a sync store
+  whose coverage starts after the quarter start.
+
+The collector never backfills on its own. For example, a store whose first sync
+covered 2026-11-03 cannot evaluate 2026-Q4, so the attempt on 2027-01-15 is
+recorded as skipped. Its first complete quarter is 2027-Q1, attempted from
+2027-04-15.
 
 ```bash
 openalex-refresh-model --as-of 2027-01-15          # dry run, no training
-openalex-refresh-model --as-of 2027-01-15 --execute
+openalex-refresh-model --as-of 2027-01-15 --execute --promote-on-pass
 ```
 
-This is a **candidate refresh, not automatic deployment**. The old open-set
-margin threshold may not transfer to a newly fitted SVM; a closed-set F1 check
-alone cannot establish safe out-of-catalogue rejection, human semantic
-correctness, or improvement for every class. Before activation, an independent
-review must evaluate a newly held-out open-set cohort, set/verify a candidate
-threshold, inspect per-class performance and provenance, and explicitly approve
-the model. The deployed model loader continues using the frozen bundle until
-that workflow exists. Quarterly training can be skipped when there are too few
-new, complete, correctly labelled records; **the schedule is an attempt, not a
-guarantee of a changed model every three months**. A completed candidate is
-immutable; reruns for the same quarter fail rather than overwrite it.
+`--execute` alone only writes the candidate. `--promote-on-pass` additionally
+verifies its model/config/catalogue hashes, class order and website-data
+manifest, then atomically replaces only
+`data/application/model_refresh/active.json`. Streamlit reads this pointer on
+each rerun and uses the model path as its cache key, so a newly promoted model
+is loaded without changing the frozen model or restarting the website. Old
+draft suggestions are cleared when the model path changes. If the active
+pointer or bundle is corrupt, the website displays a warning and falls back
+to the frozen model. The previous candidate remains on disk. A verified
+quarterly package or skip record is never overwritten; re-attempting a quarter
+requires deliberately removing it after review.
+
+These gates cannot prove human semantic correctness, full OpenAlex coverage,
+or improvement for every class. The outside group means works whose OpenAlex
+primary topic is not in the 14-topic catalogue, not expert-confirmed
+out-of-scope examples. Quarterly training can be skipped when there are too
+few new, complete, correctly labelled records; **the schedule is an attempt,
+not a guarantee of a changed model every three months**. A quarter used for
+promotion is development evidence and must not be presented as an untouched
+final test. Monitor the manifest and user-service logs; restore a verified
+older pointer only through a reviewed operation if rollback is needed.
 
 ## 3. Install the Ubuntu user timers (optional)
 
@@ -86,14 +139,23 @@ new unit has the **same name** and replaces that schedule, rather than
 installing a competing crawler. Inspect the active user unit before copying.
 
 ```bash
-mkdir -p ~/.config/systemd/user
-cp deploy/systemd/ai-research-trends-{sync,model}.{service,timer} ~/.config/systemd/user/
-systemd-analyze calendar '*-01,04,07,10-15 05:15:00'
+mkdir -p ~/.config/systemd/user ~/.local/state/ai-research-trends
+cp deploy/systemd/ai-research-trends-{sync,model}.{service,timer} deploy/systemd/ai-research-trends-web.service ~/.config/systemd/user/
+systemd-analyze calendar '*-01,04,07,10-15..28 05:15:00'
 systemctl --user daemon-reload
 systemctl --user enable --now ai-research-trends-sync.timer ai-research-trends-model.timer
+systemctl --user enable --now ai-research-trends-web.service   # optional, see below
 systemctl --user list-timers 'ai-research-trends-*'
 journalctl --user -u ai-research-trends-sync.service -u ai-research-trends-model.service
 ```
+
+The optional `ai-research-trends-web.service` keeps the website running at
+<http://127.0.0.1:8501>, restarts it after a crash, and sends no Streamlit
+usage statistics. It binds to localhost only. Public hosting still needs the
+rights and security review in the [deployment guide](DEPLOYMENT_GUIDE.md).
+Stop it with `systemctl --user disable --now ai-research-trends-web.service`
+before running Streamlit by hand on the same port. Logs go to
+`~/.local/state/ai-research-trends/{sync,model,web}.log`.
 
 The user timer runs only while the user manager is active; `Persistent=true`
 causes a missed calendar event to run after the timer is reactivated. If this

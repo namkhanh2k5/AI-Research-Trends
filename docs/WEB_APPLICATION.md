@@ -77,8 +77,9 @@ and discovery page show the last successful sync time, latest covered
 publication date, cumulative application-paper count, eligible indexed
 application-paper count, and whether the active index includes synchronized
 data. These are local application counts, not complete OpenAlex population
-counts. If the sync is older than 48 hours, the app warns that it may be stale;
-set `AI_TRENDS_SYNC_STALE_HOURS` (1–8760) to adjust the warning threshold.
+counts. If the sync is older than `sync_stale_hours` in `config/application.yaml`
+(360 hours, matching the 14-day schedule; 48 if the key is absent), the app warns
+that it may be stale. `AI_TRENDS_SYNC_STALE_HOURS` (1–8760) overrides it for one process.
 If no valid sync exists, discovery falls back to the original index.
 
 The fallback queries OpenAlex works with publication dates in a bounded 2026+
@@ -148,86 +149,39 @@ Each completed run retains raw pages, a manifest, a cumulative application
 Parquet snapshot and, when nonempty, a rebuilt TF-IDF index. The manifest
 records approximate per-run `storage_bytes` at completion. Disk use thus grows
 with both run count and cumulative index size; a three-day lookback also
-revisits already covered dates. Monitor `du -sh data/application/openalex_sync`
-and free disk space. **No automatic retention/deletion is implemented.** Any
-future cleanup needs a separately reviewed dry-run policy that protects the
-active index, last known working recovery state, raw evidence and checkpoints.
+revisits already covered dates. Without pruning, storage therefore grows with
+the square of the collection size. `openalex-prune-application-sync` (dry run
+by default; `--execute` deletes) removes only the Parquet snapshot and index
+of completed runs older than the newest two. It never touches the snapshot or
+index that `state.json` points to, raw API pages, manifests, checkpoints or
+incomplete runs, and it holds the sync lock while deleting. Each deletion is
+appended to `retention_log.jsonl` in the sync root. Still monitor
+`du -sh data/application/openalex_sync` and free disk space: raw pages grow
+linearly and are never pruned.
 
-On a persistent Ubuntu host, one simple daily schedule is cron (set the
-absolute checkout path and Python environment to match your installation):
-
-```cron
-15 3 * * * cd /absolute/path/to/AI-Research-Trends && /absolute/path/to/AI-Research-Trends/.venv/bin/openalex-sync-application --lookback-days 3 --max-records 3000 --execute >> /absolute/path/to/sync.log 2>&1
-```
-
-Cron skips a run silently when the machine is off or asleep at the scheduled
-time. On a laptop, use a systemd user timer instead: `Persistent=true` runs a
-missed job at the next login or wake. The example below runs weekly, on Monday.
-Each run still processes every day since the last successful checkpoint, so no
-date is skipped. It writes fewer run snapshots than a daily schedule, because
-the 3-day lookback is re-scanned once a week instead of every day. Put both
-files in `~/.config/systemd/user/`:
-
-```ini
-# ai-research-trends-sync.service
-[Unit]
-Description=AI-Research-Trends OpenAlex application sync
-
-[Service]
-Type=oneshot
-WorkingDirectory=/absolute/path/to/AI-Research-Trends
-# Wait up to 5 minutes for DNS after resume before calling OpenAlex.
-ExecStartPre=/usr/bin/timeout 300 /bin/sh -c 'until getent hosts api.openalex.org >/dev/null; do sleep 10; done'
-ExecStart=/absolute/path/to/AI-Research-Trends/.venv/bin/openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --execute
-StandardOutput=append:/absolute/path/to/sync.log
-StandardError=append:/absolute/path/to/sync.log
-Nice=10
-```
-
-```ini
-# ai-research-trends-sync.timer
-[Unit]
-Description=Weekly AI-Research-Trends OpenAlex application sync
-
-[Timer]
-# Daily instead: OnCalendar=*-*-* 03:15:00
-OnCalendar=Mon *-*-* 03:15:00
-Persistent=true
-RandomizedDelaySec=10min
-
-[Install]
-WantedBy=timers.target
-```
-
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now ai-research-trends-sync.timer
-systemctl --user list-timers ai-research-trends-sync.timer
-journalctl --user -u ai-research-trends-sync.service   # start/exit status
-```
-
-A user timer runs only while the user's systemd instance is running, that is,
-while the user is logged in, unless `loginctl enable-linger` is set. A failed
-run leaves an incomplete manifest; the next scheduled run starts a fresh run
-from the last successful checkpoint, so one missed or failed run self-heals.
+For scheduling, use the systemd user units in
+[`deploy/systemd/`](../deploy/systemd/) and the
+[scheduling guide](SCHEDULED_UPDATES.md). They sync every 14 days, prune after
+each successful run, and attempt a gated model refresh once per quarter.
+`config/application.yaml` sets the matching 360-hour stale warning. Cron is not
+recommended on a laptop, because it skips a run silently when the machine is off
+or asleep. A user timer runs only while the user's systemd instance is running,
+that is, while the user is logged in, unless `loginctl enable-linger` is set. A
+failed run leaves an incomplete manifest; the next scheduled run starts a fresh
+run from the last successful checkpoint, so one missed or failed run self-heals.
 After about four weeks without a successful run, the range exceeds
 `--max-days 31` and the job stops; process the backlog with explicit
 `--from-date`/`--to-date` chunks as described above.
 
-With a weekly schedule, set `AI_TRENDS_SYNC_STALE_HOURS=192` (8 days) in the
-environment that starts Streamlit, for example
-`AI_TRENDS_SYNC_STALE_HOURS=192 streamlit run dashboard/app.py`. Otherwise the
-default 48-hour stale warning shows for most of the week.
-
 Run manually first, check `data/application/openalex_sync/state.json` and the
-run manifest, and monitor quota/disk. Cron needs a continuously available host
-and secure local `.env`; GitHub Actions runners do not persist this ignored
-store between executions. Current web-data and model artifacts also require
-rights review before any public deployment. Rebuilding the TF-IDF index updates
-corpus-wide IDF but does not retrain the 14-topic SVM. Any separately approved
-model update needs a new evaluation year, because 2025 has already been used.
-Both schedules are examples; the repository does not install either. A reliable
-deployment also requires persistent storage, monitoring/alerting for failed
-jobs and disk/quota exhaustion, a single writer, backup/restore testing and
-manual resolution of API snapshot changes. A successful scheduled job does not
-prove complete OpenAlex change capture.
+run manifest, and monitor quota/disk. Scheduled jobs need a continuously
+available host and secure local `.env`; GitHub Actions runners do not persist
+this ignored store between executions. Current web-data and model artifacts
+also require rights review before any public deployment. Rebuilding the TF-IDF
+index updates corpus-wide IDF but does not retrain the 14-topic SVM; only the
+separately gated quarterly refresh can activate a new model, and the frozen
+2025-evaluated bundle is never modified. A reliable deployment also requires
+persistent storage, monitoring/alerting for failed jobs and disk/quota
+exhaustion, a single writer, backup/restore testing and manual resolution of
+API snapshot changes. A successful scheduled job does not prove complete
+OpenAlex change capture.
