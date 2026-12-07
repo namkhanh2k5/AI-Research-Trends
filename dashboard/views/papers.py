@@ -1,0 +1,72 @@
+"""Paper Explorer: filter and page through the original 12,000 sampled works."""
+
+import streamlit as st
+
+from ai_research_trends.web.ui import caption, header, human_date, md_escape, record_links, research_data
+
+SORTS = {"publication_date_desc": "Newest first", "citations_desc": "Most cited first"}
+
+data = research_data()
+header("Paper Explorer", "Search original sampled works. This is not the complete OpenAlex population.")
+
+
+def reset_paper_page() -> None:
+    st.session_state["paper_page"] = 1
+
+
+def shift_page(step: int, last: int) -> None:
+    st.session_state["paper_page"] = min(last, max(1, int(st.session_state.get("paper_page", 1)) + step))
+
+
+a, b, c = st.columns(3)
+keyword = a.text_input("Title keyword", on_change=reset_paper_page)
+year = b.selectbox("Year", [None, *range(2020, 2026)],
+                   format_func=lambda x: "All years" if x is None else str(x), on_change=reset_paper_page)
+topic_names = {x["topic_id"]: x["official_name"] for x in data.get_topics()}
+topic_id = c.selectbox("Native topic membership", [None, *topic_names],
+                       format_func=lambda x: "All topics" if x is None else topic_names[x],
+                       on_change=reset_paper_page)
+d, e, f = st.columns(3)
+work_type = d.selectbox("Work type", [None, "article", "review", "preprint"],
+                        format_func=lambda x: x.capitalize() if x else "All types", on_change=reset_paper_page)
+oa = e.selectbox("OA status", [None, "closed", "bronze", "diamond", "gold", "green", "hybrid"],
+                 format_func=lambda x: x.capitalize() if x else "All statuses", on_change=reset_paper_page)
+sort = f.selectbox("Sort", list(SORTS), format_func=SORTS.get, on_change=reset_paper_page)
+first = data.search_papers(keyword=keyword, topic_id=topic_id, year=year, work_type=work_type,
+                           oa_status=oa, sort=sort, page=1, page_size=20)
+max_page = max(1, (first["total"] + 19) // 20)
+if "paper_page" not in st.session_state:
+    st.session_state["paper_page"] = 1
+if st.session_state.get("paper_page", 1) > max_page:
+    st.session_state["paper_page"] = max_page
+summary, pager = st.columns([3, 1], vertical_alignment="bottom")
+page = pager.number_input("Page", min_value=1, max_value=max_page, key="paper_page")
+result = data.search_papers(keyword=keyword, topic_id=topic_id, year=year, work_type=work_type,
+                            oa_status=oa, sort=sort, page=int(page), page_size=20)
+summary.caption(f"{result['total']:,} matching sampled works · page {result['page']} of {max_page:,} · 20 per page")
+if not result["items"]:
+    st.info("No sampled works match these filters. Try a different keyword or clear a filter.")
+for paper in result["items"]:
+    full_title = paper.get("title") or "[Title unavailable]"
+    display_title = full_title if len(full_title) <= 150 else f"{full_title[:147]}…"
+    with st.expander(f"{md_escape(display_title)} · {paper['publication_year']}"):
+        st.markdown(f"**{md_escape(full_title)}**")
+        details = [f"Published {human_date(paper.get('publication_date'))}"]
+        if paper.get("work_type"):
+            details.append(str(paper["work_type"]).capitalize())
+        if paper.get("language"):
+            details.append(f"language: {paper['language']}")
+        if paper.get("cited_by_count") is not None:
+            details.append(f"{int(paper['cited_by_count']):,} observed citations")
+        if paper.get("oa_status"):
+            details.append(f"OA: {paper['oa_status']}")
+        st.caption(" · ".join(details))
+        st.markdown(record_links(paper["work_id"], paper.get("doi")))
+if max_page > 1:
+    back, _, forward = st.columns([1, 2, 1])
+    back.button("Previous page", icon=":material/chevron_left:", disabled=int(page) <= 1,
+                on_click=shift_page, args=(-1, max_page), width="stretch")
+    forward.button("Next page", icon=":material/chevron_right:", icon_position="right",
+                   disabled=int(page) >= max_page, on_click=shift_page, args=(1, max_page), width="stretch")
+caption("Original 12,000-work detailed sample",
+        "Title search is literal and case-insensitive; citation sorting is descriptive, not a quality ranking.")
