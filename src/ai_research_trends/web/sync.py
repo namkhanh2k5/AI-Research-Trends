@@ -7,7 +7,9 @@ paid access. Historical research data and the frozen classifier are untouched.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import fcntl
+import gc
 import hashlib
 import json
 import os
@@ -19,6 +21,7 @@ from typing import Any
 from uuid import uuid4
 
 import pandas as pd
+import pyarrow as pa
 
 from ai_research_trends.artifact_paths import application_artifacts
 from ai_research_trends.crawling.openalex_client import (
@@ -56,6 +59,21 @@ def _atomic_bytes(path: Path, content: bytes) -> None:
 
 def _atomic_json(path: Path, value: dict[str, Any]) -> None:
     _atomic_bytes(path, (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode())
+
+
+def _return_freed_memory() -> None:
+    """Hand freed heap back to the OS before the next large allocation.
+
+    Merging the store frees about as much memory as the index rebuild then
+    needs, but Arrow's allocator and glibc keep freed pages by default. Both
+    releases are best-effort and do nothing where unavailable.
+    """
+    gc.collect()
+    pa.default_memory_pool().release_unused()
+    try:
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -279,6 +297,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
     if not 1 <= per_page <= 100 or not 1 <= max_records <= MAX_RECORDS_LIMIT or not 1 <= lookback_days <= 365:
         raise ValueError("Invalid sync limits")
     root.mkdir(parents=True, exist_ok=True)
+    _return_freed_memory()  # what an earlier window in this process left behind
     with (root / ".sync.lock").open("a+b") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -387,6 +406,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             # Release the in-memory store before the index rebuild re-reads it.
             app_rows, retrieved = len(frame), len(rows)
             del frame, rows
+            _return_freed_memory()
             _atomic_json(run_dir / "application_manifest.json", {
                 "status": "complete", "rows": app_rows, "sha256": app_hash,
                 "source_run": manifest["run_id"], "source_pages": len(checkpoints)})

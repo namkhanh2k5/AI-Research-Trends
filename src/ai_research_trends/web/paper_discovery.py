@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pyarrow.parquet as pq
 from scipy import sparse
 from sklearn.feature_extraction.text import TfidfTransformer, TfidfVectorizer
 
@@ -39,6 +40,21 @@ def clean_text(value: object) -> str:
     return " ".join(value.split()) if isinstance(value, str) else ""
 
 
+def _word_count(cleaned: pd.Series) -> pd.Series:
+    """``len(text.split())`` for ``clean_text`` output, without building word lists.
+
+    Cleaned text has single spaces between words and none at the ends, so the
+    count is spaces + 1. Splitting every abstract instead held tens of millions
+    of word strings at once on a synced corpus.
+    """
+    return cleaned.map(lambda text: text.count(" ") + 1 if text else 0)
+
+
+def _text_digest(title: str, abstract: str) -> bytes:
+    """Fixed-size key for exact case-insensitive title+abstract matching."""
+    return hashlib.sha256(f"{title.casefold()}\0{abstract.casefold()}".encode("utf-8", "surrogatepass")).digest()
+
+
 def prepare_papers(works: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     """Select one representative per exact DOI or exact normalized text.
 
@@ -56,17 +72,18 @@ def prepare_papers(works: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     rows = works.loc[:, REQUIRED].copy()
     rows["title"] = rows.title.map(clean_text)
     rows["abstract"] = rows.abstract.map(clean_text)
-    rows["text_status"] = np.where(rows.abstract.str.split().str.len().ge(8), "title_and_abstract", "title_only")
-    eligible = rows.title.str.split().str.len().ge(5) & rows.title.str.len().ge(20)
+    rows["text_status"] = np.where(_word_count(rows.abstract).ge(8), "title_and_abstract", "title_only")
+    eligible = _word_count(rows.title).ge(5) & rows.title.str.len().ge(20)
     rows = rows.loc[eligible].copy()
     rows.loc[rows.text_status.eq("title_only"), "abstract"] = ""
     rows = rows.sort_values(["publication_date", "work_id"], kind="stable")
     doi = rows.doi.map(lambda x: x.strip().lower() if isinstance(x, str) and x.strip() else "")
-    text_key = rows.title.str.casefold() + "\0" + rows.abstract.str.casefold()
     # Exact DOI duplicates and exact text duplicates are resolved independently.
     duplicate_doi = doi.ne("") & doi.duplicated(keep="first")
     rows = rows.loc[~duplicate_doi].copy()
-    text_key = text_key.loc[rows.index]
+    # A SHA-256 digest stands in for the full casefolded text, which would be
+    # another copy of every abstract.
+    text_key = pd.Series([_text_digest(t, a) for t, a in zip(rows.title, rows.abstract)], index=rows.index)
     duplicate_text = text_key.duplicated(keep="first")
     rows = rows.loc[~duplicate_text].copy()
     rows["document"] = rows.title + " " + rows.title + " " + rows.abstract
@@ -126,6 +143,12 @@ VOCABULARY_FIT_LIMIT = 30000
 TRANSFORM_BATCH = 20000
 
 
+def _read_required(path: Path) -> pd.DataFrame:
+    """Read only the columns the index uses; a missing one fails in ``prepare_papers``."""
+    names = set(pq.read_schema(path).names)
+    return pd.read_parquet(path, columns=[name for name in REQUIRED if name in names])
+
+
 def _vocabulary_rows(papers: pd.DataFrame, application_ids: set[str]) -> np.ndarray | None:
     """Row positions that fit the vocabulary and IDF, or None to fit on every paper.
 
@@ -150,7 +173,7 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
     if min_df < 1:
         raise ValueError("min_df must be positive")
     provenance = _validate_source(works_path, web_dir)
-    works = pd.read_parquet(works_path)
+    works = _read_required(works_path)
     if len(works) != provenance["source_works_count"]:
         raise ValueError("Source row count differs from Phase 3 manifest")
     application_ids: set[str] = set()
@@ -158,7 +181,7 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
         app_manifest_path = application_works_path.parent / "application_manifest.json"
         app_manifest = json.loads(app_manifest_path.read_text(encoding="utf-8"))
         app_hash = file_sha256(application_works_path)
-        application = pd.read_parquet(application_works_path)
+        application = _read_required(application_works_path)
         if (app_manifest.get("status") != "complete" or app_manifest.get("sha256") != app_hash
                 or app_manifest.get("rows") != len(application)):
             raise ValueError("Application works do not match their complete manifest")
@@ -173,7 +196,9 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
         works["publication_date"] = works["publication_date"].astype(str)
         application["publication_date"] = application["publication_date"].astype(str)
         works = pd.concat([works, application.loc[~application.work_id.isin(works.work_id)]], ignore_index=True)
+        del application
     papers, stats = prepare_papers(works)
+    del works
     if application_works_path is not None:
         stats["indexed_application_works"] = int(papers.work_id.isin(application_ids).sum())
         stats["indexed_historical_works"] = int(len(papers) - stats["indexed_application_works"])
