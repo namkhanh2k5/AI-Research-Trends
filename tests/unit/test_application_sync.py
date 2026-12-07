@@ -10,7 +10,8 @@ import pytest
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.paper_discovery import PaperDiscovery, build_index, verify_index
 from ai_research_trends.web.sync import (
-    daily_windows, normalize_application_work, publication_filter, read_sync_status, sync, sync_daily,
+    MAX_RECORDS_LIMIT, backfill_windows, daily_windows, normalize_application_work, publication_filter,
+    read_sync_status, sync, sync_daily,
 )
 
 
@@ -338,3 +339,25 @@ def test_status_backfills_indexed_count_for_older_index_manifest(tmp_path, sourc
     status = read_sync_status(tmp_path / "app")
     assert status["application_rows"] == 1
     assert status["indexed_application_works"] == 1
+
+
+def test_backfill_windows_cover_every_day_once_in_order():
+    counts = {date(2026, 1, 1): 46000, date(2026, 1, 2): 700, date(2026, 1, 3): 800,
+              date(2026, 1, 4): 900, date(2026, 1, 5): 100}
+    windows = backfill_windows(counts, target=1600, max_records=MAX_RECORDS_LIMIT)
+    assert windows == [(date(2026, 1, 1), date(2026, 1, 1)), (date(2026, 1, 2), date(2026, 1, 3)),
+                       (date(2026, 1, 4), date(2026, 1, 5))]
+    covered = [day for start, end in windows for day in counts if start <= day <= end]
+    assert covered == sorted(counts)
+
+
+def test_backfill_windows_reject_gaps_and_days_above_the_cap():
+    with pytest.raises(ValueError, match="consecutive"):
+        backfill_windows({date(2026, 1, 1): 1, date(2026, 1, 3): 1}, target=10, max_records=10)
+    with pytest.raises(ValueError, match="above max_records"):
+        backfill_windows({date(2026, 1, 1): 11}, target=10, max_records=10)
+    with pytest.raises(ValueError, match="Window target"):
+        backfill_windows({date(2026, 1, 1): 1}, target=11, max_records=10)
+    with pytest.raises(ValueError, match="Invalid sync limits"):
+        sync(root=Path("unused"), original_works=Path("unused"), web_dir=Path("unused"),
+             original_index=Path("unused"), client=None, max_records=MAX_RECORDS_LIMIT + 1)

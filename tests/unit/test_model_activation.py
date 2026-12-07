@@ -34,7 +34,7 @@ def bundle(root: Path, web: Path, *, name: str = "candidate_20261001_20261231") 
              for p in path.iterdir()}
     (path / "manifest.json").write_text(json.dumps({"bundle_kind": "quarterly_refresh",
         "status": "complete", "promotion_gate_passed": True,
-        "uses_2025_final_test": False, "web_manifest_sha256": file_sha256(web / "manifest.json"),
+        "web_manifest_sha256": file_sha256(web / "manifest.json"),
         "files": files}))
     return path
 
@@ -225,11 +225,18 @@ def _quarterly_fixture(tmp_path, monkeypatch, *, coverage_start="2026-08-01",
         folder.mkdir()
     train_path, application_path = integrated / "train.parquet", sync / "works.parquet"
     pd.DataFrame(original).to_parquet(train_path)
+    # The 2024 development and 2025 test tables are labelled history too.
+    for name, day in (("validation_2024.parquet", "2024-03-01"), ("test_2025_sealed.parquet", "2025-03-01")):
+        pd.DataFrame([row(topic, i, day, name[:4]) for topic in classes
+                      for i in range(classes.index(topic), classes.index(topic) + 1)]).to_parquet(integrated / name)
     pd.DataFrame(synced).to_parquet(application_path)
     run_manifest = sync / "runs" / "sync_20260801T000000Z_fixture" / "manifest.json"
     run_manifest.parent.mkdir(parents=True)
-    run_manifest.write_text(json.dumps({"status": "complete", "window_start": coverage_start}))
-    split = {"status": "complete", "outputs": {"train.parquet": {"sha256": file_sha256(train_path)}}}
+    run_manifest.write_text(json.dumps({"status": "complete", "window_start": coverage_start,
+                                        "window_end": window_end}))
+    split = {"status": "complete", "outputs": {
+        name: {"sha256": file_sha256(integrated / name)}
+        for name in ("train.parquet", "validation_2024.parquet", "test_2025_sealed.parquet")}}
     (integrated / "split_manifest.json").write_text(json.dumps(split))
     fit, _, _ = _source_rows(pd.DataFrame(original), pd.DataFrame(synced),
                              date(2026, 10, 1), date(2026, 12, 31), set(classes))
@@ -276,6 +283,10 @@ def test_quarterly_run_packages_and_activates_a_passed_model(tmp_path, monkeypat
                  execute=True, promote_on_pass=True, web_dir=web)
     assert result["promotion_gate_passed"] and result["deployed"], result
     assert result["incumbent_kind"] == "frozen_original" and calls == [-1.0]
+    assert set(result["training_sources_sha256"]) == {
+        "train.parquet", "validation_2024.parquet", "test_2025_sealed.parquet"}
+    config = json.loads((Path(result["output_dir"]) / "frozen_config.json").read_text())
+    assert "2020-2025" in config["training_source"] and "final_2025_test" not in config
     assert active_model(output, web) == Path(result["output_dir"])
     assert len(list(output.glob("candidate_*"))) == 1
     # The daily retry window must not retrain a quarter that already has a candidate.
@@ -296,7 +307,7 @@ def test_partial_quarter_is_recorded_once_as_a_skip(tmp_path, monkeypatch):
     assert result["status"] == "skipped" and not result["deployed"]
     assert "2026-11-03" in result["reason"] and "quarter start 2026-10-01" in result["reason"]
     record = json.loads((output / "skipped_20261001_20261231.json").read_text())
-    assert record["status"] == "skipped" and record["uses_2025_final_test"] is False
+    assert record["status"] == "skipped" and record["historical_training_years"] == "2020-2025"
     assert not list(output.glob("candidate_*")) and active_model(output, web) is None
     again = run(sync, integrated, base, output, date(2027, 1, 20),
                 execute=True, promote_on_pass=True, web_dir=web)

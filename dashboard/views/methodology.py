@@ -89,6 +89,11 @@ st.write(f"The unchanged frozen model and 2024 threshold were applied once to {f
          f"{final['end_to_end_correct_placement']:.1%}.")
 st.caption(f"Authorized by {final['authorization']} after human review was withdrawn; agreement with OpenAlex silver "
            f"labels only. Source SHA-256 {final['source_sha256']}.")
+st.subheader("Quarterly refresh")
+st.write("From January 2027, a quarterly candidate retrains the same TF-IDF + Linear SVM on every labelled 2020–2025 "
+         "work (the 2024 and 2025 tables have served their one-off evaluation of the frozen model above) plus synced "
+         "2026+ works published before the latest quarter. It replaces the active model only if it passes the "
+         "comparative gates on that quarter, which it never trains on; the frozen bundle itself is never modified.")
 st.subheader("Governance and research limits")
 try:
     config = json.loads((model_path / "frozen_config.json").read_text())

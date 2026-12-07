@@ -5,7 +5,9 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.service import current_2025_test_notice
-from ai_research_trends.web.ui import YEAR_LABELS, caption, chart, header, research_data
+from ai_research_trends.web.ui import (YEAR_LABELS, caption, chart, header, human_date, research_data,
+                                       ytd_period, ytd_snapshot)
+from ai_research_trends.web.ytd_counts import change_percent
 
 ENTRY_POINTS = (
     ("views/landscape.py", "Research Landscape", ":material/insights:",
@@ -40,6 +42,18 @@ caption("Verified OpenAlex population aggregates and separate 12,000-work detail
         f"{overview['population_scope']}. {overview['sample_abstract_missing']:,} sampled works have no abstract.")
 chart(px.line(trends, x="year", y="work_count", markers=True, labels=YEAR_LABELS),
       "Annual publication counts — complete defined AI/CV corpus")
+if snapshot := ytd_snapshot():
+    current, previous = snapshot["current"], snapshot["previous"]
+    change = change_percent(snapshot)
+    with st.container(border=True):
+        left, right = st.columns([3, 1], vertical_alignment="center")
+        left.markdown(f"**{current['year']} so far:** {current['works']:,} works published "
+                      f"{ytd_period(snapshot)}"
+                      + ("" if change is None else f", {change:+.1f}% vs the same span of {previous['year']}")
+                      + f". :orange-badge[Exploratory] live snapshot {human_date(snapshot['retrieved_at_utc'])}, "
+                      "not part of the 2020–2025 study and not comparable with the chart above.")
+        right.page_link("views/landscape.py", label="Details in RQ1", icon=":material/arrow_forward:",
+                        icon_position="right")
 st.subheader("What this site can help you do")
 st.write("Explore publication trends, citation and OA context, collaboration, fourteen native topics, and original "
          "sampled papers. A trained model can suggest topics for your own title and abstract; it never assigns one "

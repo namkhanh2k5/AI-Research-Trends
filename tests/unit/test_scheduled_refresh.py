@@ -1,11 +1,13 @@
-"""Offline scheduling and quarterly leakage gates; never access sealed 2025 rows."""
+"""Offline scheduling, coverage and quarterly leakage gates."""
 
+import json
 from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
 
-from ai_research_trends.ml.quarterly_refresh import _source_rows, evaluate_candidate, prior_quarter, run
+from ai_research_trends.ml.quarterly_refresh import (_source_rows, covered_from, evaluate_candidate,
+                                                     prior_quarter, run)
 from ai_research_trends.web.scheduled_sync import due, main as sync_if_due
 
 
@@ -87,7 +89,7 @@ def test_quarterly_execute_requires_completed_sync_coverage(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
-def test_candidate_training_uses_recent_holdout_without_2025():
+def test_candidate_is_judged_on_the_recent_holdout():
     classes = sorted(f"T{i}" for i in range(14))
     fit_rows = []
     holdout_rows = []
@@ -113,3 +115,18 @@ def test_candidate_training_uses_recent_holdout_without_2025():
     assert metrics["recent_selected_n"] == 98
     assert metrics["candidate_macro_f1"] > metrics["incumbent_macro_f1"]
     assert set(candidate.named_steps["model"].classes_) == set(classes)
+
+
+def test_coverage_is_the_contiguous_block_ending_at_the_latest_date(tmp_path):
+    def run_window(name, start, end, status="complete"):
+        path = tmp_path / "runs" / f"sync_{name}" / "manifest.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"status": status, "window_start": start, "window_end": end}))
+    assert covered_from(tmp_path) is None
+    run_window("late", "2026-11-03", "2026-11-25")
+    run_window("backfill_a", "2026-01-01", "2026-01-31")
+    # A gap (February to 2 November not yet backfilled) cuts coverage.
+    assert covered_from(tmp_path) == date(2026, 11, 3)
+    run_window("backfill_b", "2026-02-01", "2026-11-02")
+    run_window("failed", "2025-12-01", "2025-12-31", status="incomplete")
+    assert covered_from(tmp_path) == date(2026, 1, 1)

@@ -31,6 +31,9 @@ from ai_research_trends.web.paper_discovery import DEFAULT_WORKS, build_index, v
 
 DEFAULT_ROOT = Path(__file__).resolve().parents[3] / "data/application/openalex_sync"
 MIN_DATE = date(2026, 1, 1)
+# OpenAlex dates year-only works to 1 January, so that one day can hold tens of
+# thousands of works; cursor paging has no 10,000-result ceiling.
+MAX_RECORDS_LIMIT = 60000
 RUN_ID = re.compile(r"sync_[0-9]{8}T[0-9]{6}Z_[0-9a-f]{8}\Z")
 APP_COLUMNS = ("work_id", "title", "abstract", "publication_date", "publication_year",
                "work_type", "doi", "primary_topic_id", "cited_by_count",
@@ -181,9 +184,47 @@ def sync_daily(*, start: date, end: date, max_days: int = 31,
                 f"The last published verified state remains available. "
                 f"Inspect that day's incomplete run manifest, then retry with "
                 f"--from-date {day} --to-date {day}; if its count exceeds max_records, "
-                "raise the cap only within the supported 10,000 limit or investigate the API."
+                f"raise the cap only within the supported {MAX_RECORDS_LIMIT:,} limit or investigate the API."
             ) from exc
     return completed
+
+
+def day_counts(client: OpenAlexClient, start: date, end: date) -> dict[date, int]:
+    """Live per-day result counts (one request per day; ``group_by`` cannot use dates)."""
+    publication_filter(start, end)
+    counts = {}
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        count = client.get_json("works", {"filter": publication_filter(day, day), "per_page": 1})["meta"]["count"]
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise ValueError(f"Invalid OpenAlex count for {day}")
+        counts[day] = count
+    return counts
+
+
+def backfill_windows(counts: dict[date, int], *, target: int, max_records: int) -> list[tuple[date, date]]:
+    """Group consecutive days into windows of at most ``target`` works.
+
+    Every day lands in exactly one window, in date order; a single day above the
+    target gets a window of its own, and one above ``max_records`` stops the plan.
+    """
+    days = sorted(counts)
+    if not days or any(b - a != timedelta(days=1) for a, b in zip(days, days[1:])):
+        raise ValueError("Backfill counts must cover consecutive days")
+    if not 1 <= target <= max_records:
+        raise ValueError("Window target must be between 1 and max_records")
+    windows: list[tuple[date, date]] = []
+    first, total = None, 0
+    for day in days:
+        if counts[day] > max_records:
+            raise ValueError(f"{day} has {counts[day]} works, above max_records={max_records}")
+        if first is not None and total + counts[day] > target:
+            windows.append((first, day - timedelta(days=1)))
+            first, total = None, 0
+        first = first or day
+        total += counts[day]
+    windows.append((first, days[-1]))
+    return windows
 
 
 def _merge_application(previous: Path | None, new_rows: list[dict[str, Any]]) -> tuple[pd.DataFrame, dict[str, int]]:
@@ -235,7 +276,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
          lookback_days: int = 3, per_page: int = 100, max_records: int = 3000,
          resume: str | None = None, rebuild_index=build_index) -> dict[str, Any]:
     """Collect, verify and publish one bounded window; commit state only last."""
-    if not 1 <= per_page <= 100 or not 1 <= max_records <= 10000 or not 1 <= lookback_days <= 365:
+    if not 1 <= per_page <= 100 or not 1 <= max_records <= MAX_RECORDS_LIMIT or not 1 <= lookback_days <= 365:
         raise ValueError("Invalid sync limits")
     root.mkdir(parents=True, exist_ok=True)
     with (root / ".sync.lock").open("a+b") as lock:
@@ -299,7 +340,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                 total = count
                 if total > max_records:
                     raise ValueError(f"Window has {total} records; exceeds max_records={max_records}. "
-                                     "For a single day, increase the cap only if the complete count fits 10,000")
+                                     f"Increase the cap only if the complete count fits {MAX_RECORDS_LIMIT:,}")
                 if index < len(checkpoints):
                     if checkpoint["ids"] != ids or checkpoint["cursor_out"] != next_cursor:
                         raise ValueError("Checkpoint membership/cursor changed; start a fresh run")
@@ -343,12 +384,15 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                 os.fsync(handle.fileno())
             os.replace(stage, app_path)
             app_hash = file_sha256(app_path)
+            # Release the in-memory store before the index rebuild re-reads it.
+            app_rows, retrieved = len(frame), len(rows)
+            del frame, rows
             _atomic_json(run_dir / "application_manifest.json", {
-                "status": "complete", "rows": len(frame), "sha256": app_hash,
+                "status": "complete", "rows": app_rows, "sha256": app_hash,
                 "source_run": manifest["run_id"], "source_pages": len(checkpoints)})
             # Rebuild a full TF-IDF corpus; publish only the verified new index.
             index = run_dir / "index"
-            if len(frame):
+            if app_rows:
                 if not index.exists():
                     rebuild_index(original_works, web_dir, index, application_works_path=app_path)
                 built = verify_index(index, works_path=original_works, web_dir=web_dir)
@@ -360,7 +404,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             manifest.pop("last_error", None)
             manifest.pop("failed_at_utc", None)
             manifest.update({"status": "complete", "completed_at_utc": utc_now(),
-                             "retrieved": len(rows), "unique_ids": len(seen), "application_rows": len(frame),
+                             "retrieved": retrieved, "unique_ids": len(seen), "application_rows": app_rows,
                              "changes": changes, "application_sha256": app_hash,
                              "index": str(index.resolve()),
                              "storage_bytes": sum(path.stat().st_size for path in run_dir.rglob("*") if path.is_file())})
@@ -374,7 +418,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                                       "window_end": covered_end.isoformat(),
                                       "application_works": str(app_path.resolve()),
                                       "application_sha256": app_hash, "index": str(index.resolve()),
-                                      "application_rows": len(frame)})
+                                      "application_rows": app_rows})
             return manifest
         except Exception as exc:
             manifest["status"] = "incomplete"
@@ -450,6 +494,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-records", type=int, default=3000)
     parser.add_argument("--max-days", type=int, default=31,
                         help="Maximum number of consecutive daily windows per invocation")
+    parser.add_argument("--backfill", action="store_true",
+                        help="Collect an explicit earlier --from-date/--to-date range in multi-day windows "
+                             "sized from live per-day counts, instead of one run per day")
+    parser.add_argument("--window-records", type=int, default=20000,
+                        help="Backfill only: target works per window (one index rebuild per window)")
     parser.add_argument("--resume", metavar="RUN_ID")
     parser.add_argument("--execute", action="store_true", help="Perform bounded API collection; default is dry run")
     args = parser.parse_args(argv)
@@ -463,14 +512,25 @@ def main(argv: list[str] | None = None) -> int:
                "to_date": str(end), "filter": publication_filter(start, end),
                "root": str(args.root), "max_records_per_day": args.max_records,
                "execute": args.execute}
-    if not args.resume:
+    client = None
+    if args.backfill or args.execute:
+        from ai_research_trends.env import load_project_env
+        load_project_env(args.env_file)
+        client = OpenAlexClient()
+    if args.backfill:
+        if args.resume or args.from_date is None or args.to_date is None:
+            parser.error("--backfill needs explicit --from-date and --to-date and cannot resume")
+        counts = day_counts(client, start, end)
+        windows = backfill_windows(counts, target=args.window_records, max_records=args.max_records)
+        preview["expected_works"] = sum(counts.values())
+        preview["backfill_windows"] = [
+            {"from": str(a), "to": str(b), "works": sum(n for d, n in counts.items() if a <= d <= b)}
+            for a, b in windows]
+    elif not args.resume:
         preview["daily_windows"] = [str(day) for day in daily_windows(start, end, max_days=args.max_days)]
     if not args.execute:
         print(json.dumps(preview, indent=2))
         return 0
-    from ai_research_trends.env import load_project_env
-    load_project_env(args.env_file)
-    client = OpenAlexClient()
     if not client.api_key:
         parser.error("OPENALEX_API_KEY is required for cursor paging; key value is never logged")
     options = {"root": args.root.resolve(), "original_works": args.original_works,
@@ -479,6 +539,16 @@ def main(argv: list[str] | None = None) -> int:
                "per_page": args.per_page, "max_records": args.max_records}
     if args.resume:
         results = [sync(start=start, end=end, resume=args.resume, **options)]
+    elif args.backfill:
+        results = []
+        for first, last in windows:
+            try:
+                results.append(sync(start=first, end=last, **options))
+            except Exception as exc:
+                raise RuntimeError(f"Backfill stopped at window {first}..{last}; earlier windows are committed. "
+                                   f"Retry with --backfill --from-date {first} --to-date {end}") from exc
+            print(json.dumps({"window": f"{first}..{last}", "retrieved": results[-1]["retrieved"],
+                              "application_rows": results[-1]["application_rows"]}), flush=True)
     else:
         results = sync_daily(start=start, end=end, max_days=args.max_days, **options)
     print(json.dumps([{"status": result["status"], "run_id": result["run_id"],

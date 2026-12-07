@@ -139,6 +139,7 @@ openalex-sync-application --help
 openalex-sync-if-due --help                  # 14-day successful-run cadence
 openalex-refresh-model --help                 # quarterly candidate and gated auto-promotion
 openalex-prune-application-sync               # dry run: superseded sync snapshots to remove
+openalex-ytd-counts --execute                 # exploratory 2026 year-to-date population counts
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31  # daily-window dry run
 openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --execute
 # On interruption, use the incomplete run ID printed in its manifest:

@@ -17,7 +17,9 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.evidence import ROOT
-from ai_research_trends.web.service import artifact_paths, doi_url, load_discovery, load_model, load_research
+from ai_research_trends.web.service import (artifact_paths, doi_url, load_discovery, load_model, load_research,
+                                            load_synced_works)
+from ai_research_trends.web.ytd_counts import change_percent, load_latest
 
 # Translucent greys keep cards readable in both the light and the dark theme.
 STYLE = """<style>
@@ -51,6 +53,17 @@ def model(model_path: str, web_path: str):
 @st.cache_resource(show_spinner="Verifying local paper-discovery index…")
 def paper_discovery(path: str):
     return load_discovery(Path(path))
+
+
+@st.cache_resource(show_spinner="Loading synced 2026 works…", max_entries=1)
+def synced_works(path: str, sha256: str):
+    """Keyed by the verified checksum, so a new sync replaces the cached copy."""
+    return load_synced_works(Path(path))
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def ytd_snapshot() -> dict | None:
+    return load_latest()
 
 
 # ---------------------------------------------------------------- text
@@ -122,6 +135,41 @@ def chart(fig, title: str, *, years: bool = True, height: int = 340) -> None:
     st.plotly_chart(fig, width="stretch", config={"displaylogo": False})
 
 
+def ytd_period(snapshot: dict) -> str:
+    """'1 Jan–7 Dec' for the current year-to-date span."""
+    end = _parse_time(snapshot["current"]["to"])
+    return f"1 Jan–{end.day} {end:%b}"
+
+
+YTD_CAVEAT = ("Exploratory, not part of the 2020–2025 study: {year} is still being indexed, and OpenAlex dates "
+              "year-only works to 1 January. OpenAlex has also re-indexed earlier years since the study snapshot "
+              "(live {prev} total {live:,} vs {study} in the study), so compare {year} only with the same span of "
+              "{prev} from the same snapshot, never with the study's annual bars.")
+
+
+def ytd_caveat(snapshot: dict, study_previous: int | None = None) -> str:
+    previous = snapshot["previous_full_year"]
+    study = f"{study_previous:,}" if study_previous is not None else "a different figure"
+    return YTD_CAVEAT.format(year=snapshot["current"]["year"], prev=previous["year"], live=previous["works"],
+                             study=study)
+
+
+def ytd_topic(snapshot: dict | None, topic_id: str) -> None:
+    """Two compact metrics for one topic's year-to-date count."""
+    if not snapshot:
+        return
+    current, previous = snapshot["current"], snapshot["previous"]
+    change = change_percent(snapshot, topic_id)
+    a, b = st.columns(2)
+    a.metric(f"{current['year']} so far · {ytd_period(snapshot)}", f"{current['topic_works'][topic_id]:,}",
+             delta=None if change is None else f"{change:+.1f}% vs same span of {previous['year']}",
+             delta_color="off", help="Exploratory live OpenAlex aggregate; see the caption below.")
+    b.metric(f"Same span of {previous['year']}", f"{previous['topic_works'][topic_id]:,}")
+    caption(f"Live OpenAlex aggregate snapshot {human_date(snapshot['retrieved_at_utc'])}",
+            f"exploratory: {current['year']} is still being indexed, and live counts for earlier years differ "
+            "from the study series above, so compare only these two numbers.")
+
+
 def published_figure(relative_path: str, description: str, width: int = 760) -> None:
     """Display only a tracked, previously published figure; never synthesize results."""
     path = ROOT / relative_path
@@ -153,6 +201,7 @@ def show_brief(brief: dict, names: dict[str, str]) -> None:
     caption("Native OpenAlex topic aggregate",
             f"Snapshot {human_date(brief['population_topic_snapshot_utc'])}; topic overlaps other topics. Not "
             "custom text-derived labels.")
+    ytd_topic(ytd_snapshot(), brief["topic_id"])
     st.subheader("Original-sample context")
     left, right = st.columns(2)
     with left:

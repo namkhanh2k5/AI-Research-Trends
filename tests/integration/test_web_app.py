@@ -161,3 +161,34 @@ def test_manual_topic_confirmation_does_not_require_inference():
     assert app.session_state["confirmed_topic"] is not None
     app.text_input[0].set_value("A different draft research title").run()
     assert "confirmed_topic" not in app.session_state
+
+
+def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch):
+    if not artifact_paths()[0].exists():
+        pytest.skip("Verified local web artifacts absent from clean clone")
+    import pandas as pd
+    from streamlit.testing.v1 import AppTest
+
+    from ai_research_trends.web import service
+
+    works = tmp_path / "application_works.parquet"
+    pd.DataFrame([{"work_id": f"https://openalex.org/W{i}", "title": f"Synced segmentation paper {i}",
+                   "abstract": None, "publication_date": f"2026-0{1 + i % 3}-15", "publication_year": 2026,
+                   "work_type": "article", "doi": None, "primary_topic_id": "https://openalex.org/T10052",
+                   "cited_by_count": i, "first_seen_at_utc": "x", "last_seen_at_utc": "x"}
+                  for i in range(25)]).to_parquet(works)
+    status = {"application_works": str(works), "application_sha256": "fixture", "window_end": "2026-03-31",
+              "application_rows": 25, "indexed_application_works": 25, "stale": False,
+              "hours_since_success": 1.0, "last_success_at_utc": "2026-04-01T00:00:00+00:00"}
+    monkeypatch.setattr(service, "sync_status", lambda: status)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"), default_timeout=40).run()
+    app.switch_page(VIEWS["Paper Explorer"]).run()
+    app.segmented_control(key="paper_source").set_value("synced").run()
+    assert not app.exception, [error.value for error in app.exception]
+    assert any("25 matching synced works" in caption.value for caption in app.caption)
+    assert len(app.expander) == 20 and "Synced segmentation paper" in app.expander[0].label
+    app.selectbox(key="paper_month").set_value("2026-02").run()
+    assert any("8 matching synced works" in caption.value for caption in app.caption)
+    monkeypatch.setattr(service, "sync_status", lambda: None)
+    app.run()
+    assert any("No verified synced works" in info.value for info in app.info)

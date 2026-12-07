@@ -29,3 +29,4 @@ data/artifacts/web/paper_discovery/
 # Mutable application sync runs and active pointers are local, not research evidence.
 data/application/openalex_sync/
 data/application/model_refresh/
+data/application/ytd_counts/

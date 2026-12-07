@@ -59,9 +59,35 @@ def discovery_path() -> Path:
     return Path(status["index"]) if status else DEFAULT_DISCOVERY
 
 
+_VERIFIED_SYNC: dict[tuple, dict | None] = {}  # one entry: the current files
+
+
+def _verified_sync(root: Path) -> dict | None:
+    """``read_sync_status``, re-run only when a file it checks changes on disk.
+
+    Verification hashes the whole synced store and index (hundreds of MB once
+    a year is backfilled); every page view would otherwise pay for it.
+    """
+    from ai_research_trends.web.sync import read_sync_status
+
+    try:
+        state = json.loads((root / "state.json").read_text())
+        index = Path(state["index"])
+        paths = [root / "state.json", Path(state["application_works"]),
+                 root / "runs" / Path(str(state["run_id"])).name / "manifest.json",
+                 *(index / name for name in ("manifest.json", "papers.parquet", "matrix.npz", "vectorizer.json"))]
+        key = (read_sync_status, *((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in paths))
+    except (OSError, ValueError, KeyError, TypeError):
+        return read_sync_status(root)
+    if key not in _VERIFIED_SYNC:
+        _VERIFIED_SYNC.clear()
+        _VERIFIED_SYNC[key] = read_sync_status(root)
+    return _VERIFIED_SYNC[key]
+
+
 def sync_status() -> dict | None:
-    from ai_research_trends.web.sync import DEFAULT_ROOT, read_sync_status
-    status = read_sync_status(Path(os.environ.get("AI_TRENDS_APPLICATION_SYNC_ROOT", DEFAULT_ROOT)))
+    from ai_research_trends.web.sync import DEFAULT_ROOT
+    status = _verified_sync(Path(os.environ.get("AI_TRENDS_APPLICATION_SYNC_ROOT", DEFAULT_ROOT)))
     if status is None:
         return None
     from ai_research_trends.artifact_paths import application_sync_stale_hours
@@ -177,3 +203,46 @@ def classify(service, title: str, abstract: str) -> dict:
     if result.get("automatic_placement") is not False or result.get("requires_user_confirmation") is not True:
         raise ValueError("Unsafe automatic-placement result")
     return result
+
+
+SYNCED_COLUMNS = ("work_id", "title", "publication_date", "publication_year", "work_type", "doi",
+                  "primary_topic_id", "cited_by_count")
+SYNCED_SORTS = {"publication_date_desc": (["publication_date", "work_id"], [False, True]),
+                "citations_desc": (["cited_by_count", "work_id"], [False, True])}
+
+
+def load_synced_works(path: Path):
+    """Display columns of the verified synced store (abstracts are not needed to browse)."""
+    import pandas as pd
+
+    frame = pd.read_parquet(path, columns=list(SYNCED_COLUMNS))
+    frame["publication_date"] = frame["publication_date"].astype(str)
+    frame["month"] = frame["publication_date"].str[:7]
+    return frame
+
+
+def search_synced(frame, *, keyword: str | None = None, topic_id: str | None = None,
+                  work_type: str | None = None, month: str | None = None,
+                  sort: str = "publication_date_desc", page: int = 1, page_size: int = 20) -> dict:
+    """Same contract as ``ResearchData.search_papers``, over synced 2026+ works."""
+    import pandas as pd
+
+    if page < 1 or not 1 <= page_size <= 100:
+        raise ValueError("Invalid pagination")
+    if sort not in SYNCED_SORTS:
+        raise ValueError("Unsupported sort")
+    if keyword:
+        frame = frame.loc[frame.title.fillna("").str.contains(keyword, case=False, regex=False)]
+    if topic_id:
+        full = topic_id if topic_id.startswith("https://openalex.org/") else f"https://openalex.org/{topic_id}"
+        frame = frame.loc[frame.primary_topic_id.eq(full)]
+    if work_type:
+        frame = frame.loc[frame.work_type.eq(work_type)]
+    if month:
+        frame = frame.loc[frame.month.eq(month)]
+    columns, ascending = SYNCED_SORTS[sort]
+    frame = frame.sort_values(columns, ascending=ascending, kind="stable")
+    total = len(frame)
+    frame = frame.iloc[(page - 1) * page_size:page * page_size]
+    return {"scope": "synced_2026_application_works_not_research_sample", "total": total, "page": page,
+            "page_size": page_size, "items": frame.astype(object).where(pd.notna(frame), None).to_dict("records")}

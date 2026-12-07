@@ -1,5 +1,6 @@
 """Current disclosure and sync freshness are honest and configurable."""
 
+import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -34,3 +35,47 @@ def test_sync_status_reads_configurable_freshness(monkeypatch):
     assert service.sync_status()["stale"] is False
     with pytest.raises(ValueError, match="timezone-aware"):
         service.with_freshness({"last_success_at_utc": "2026-11-05T12:00:00"})
+
+
+def test_synced_search_filters_sorts_and_pages(tmp_path):
+    import pandas as pd
+
+    rows = [{"work_id": f"https://openalex.org/W{i}", "title": title, "publication_date": day,
+             "publication_year": 2026, "work_type": kind, "doi": None,
+             "primary_topic_id": f"https://openalex.org/{topic}", "cited_by_count": cited,
+             "abstract": "not loaded", "first_seen_at_utc": "x", "last_seen_at_utc": "x"}
+            for i, (title, day, kind, topic, cited) in enumerate([
+                ("Image segmentation at scale", "2026-03-02", "article", "T10052", 5),
+                ("Segmentation of satellite images", "2026-11-20", "preprint", "T10052", 0),
+                ("Language models for translation", "2026-11-21", "article", "T10028", 9)])]
+    path = tmp_path / "application_works.parquet"
+    pd.DataFrame(rows).to_parquet(path)
+    frame = service.load_synced_works(path)
+    assert "abstract" not in frame
+    result = service.search_synced(frame, keyword="SEGMENTATION")
+    assert result["total"] == 2 and result["items"][0]["publication_date"] == "2026-11-20"
+    assert service.search_synced(frame, topic_id="T10028")["total"] == 1
+    assert service.search_synced(frame, month="2026-03")["items"][0]["title"] == "Image segmentation at scale"
+    assert service.search_synced(frame, work_type="preprint")["total"] == 1
+    assert service.search_synced(frame, sort="citations_desc")["items"][0]["cited_by_count"] == 9
+    paged = service.search_synced(frame, page=2, page_size=2)
+    assert paged["total"] == 3 and len(paged["items"]) == 1
+    with pytest.raises(ValueError):
+        service.search_synced(frame, sort="random")
+
+
+def test_sync_verification_is_cached_until_a_checked_file_changes(tmp_path, monkeypatch):
+    run = tmp_path / "runs" / "sync_1"
+    (run / "index").mkdir(parents=True)
+    for name in ("manifest.json", "index/manifest.json", "index/papers.parquet", "index/matrix.npz",
+                 "index/vectorizer.json", "application_works.parquet"):
+        (run / name).write_text("x")
+    (tmp_path / "state.json").write_text(json.dumps({
+        "run_id": "sync_1", "index": str(run / "index"), "application_works": str(run / "application_works.parquet")}))
+    calls = []
+    monkeypatch.setattr("ai_research_trends.web.sync.read_sync_status",
+                        lambda root: calls.append(root) or {"ok": len(calls)})
+    assert service._verified_sync(tmp_path) == {"ok": 1}
+    assert service._verified_sync(tmp_path) == {"ok": 1} and len(calls) == 1
+    (run / "application_works.parquet").write_text("changed")
+    assert service._verified_sync(tmp_path) == {"ok": 2}

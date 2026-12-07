@@ -106,6 +106,7 @@ openalex-sync-application = "ai_research_trends.web.sync:main"
 openalex-sync-if-due = "ai_research_trends.web.scheduled_sync:main"
 openalex-refresh-model = "ai_research_trends.ml.quarterly_refresh:main"
 openalex-prune-application-sync = "ai_research_trends.web.sync_retention:main"
+openalex-ytd-counts = "ai_research_trends.web.ytd_counts:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

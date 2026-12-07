@@ -1,8 +1,10 @@
 """Quarterly, evaluation-gated model refresh from post-2025 sync data.
 
-Never reads the 2025 final test or replaces the frozen bundle. Promotion
-changes only an atomic active pointer after separate temporal calibration and
-evaluation gates. OpenAlex topics remain silver labels.
+A candidate trains on every labelled 2020–2025 work of the integrated split plus
+synced works published before the quarter, and is judged on the quarter itself.
+It never replaces the frozen bundle: promotion changes only an atomic active
+pointer after separate temporal calibration and evaluation gates. OpenAlex
+topics remain silver labels.
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.sync import DEFAULT_ROOT, read_sync_status
 
 BASE_MODEL = Path("models/topic_placement_v2")
+# Labelled historical splits that a refresh candidate trains on (all of 2020–2025).
+HISTORICAL_SPLITS = ("train.parquet", "validation_2024.parquet", "test_2025_sealed.parquet")
 DEFAULT_OUTPUT = Path("data/application/model_refresh")
 
 
@@ -48,17 +52,26 @@ def prior_quarter(today: date) -> tuple[date, date]:
 
 
 def covered_from(sync_root: Path) -> date | None:
-    """First publication date of the completed sync coverage.
+    """First date of the contiguous completed coverage that ends at the latest date.
 
-    The collector never skips a date after its first checkpoint, so coverage is
-    contiguous from the earliest completed run's window start.
+    Completed run windows are merged; a gap (for example while an earlier range
+    is still being backfilled) cuts coverage at the gap instead of hiding it.
     """
-    starts = []
+    windows = []
     for path in (sync_root / "runs").glob("sync_*/manifest.json"):
         manifest = json.loads(path.read_text())
         if manifest.get("status") == "complete":
-            starts.append(date.fromisoformat(manifest["window_start"]))
-    return min(starts, default=None)
+            windows.append((date.fromisoformat(manifest["window_start"]),
+                            date.fromisoformat(manifest["window_end"])))
+    if not windows:
+        return None
+    windows.sort()
+    first, last = windows[0]
+    for start, end in windows[1:]:
+        if start > last + timedelta(days=1):
+            first = start
+        last = max(last, end)
+    return first
 
 
 def _quarter_name(start: date, end: date) -> str:
@@ -84,7 +97,7 @@ def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
     if not required.issubset(train) or not required.issubset(application):
         raise ValueError("Missing training or application columns")
     original = train[list(required)].copy()
-    original["source"] = "original_2020_2023"
+    original["source"] = "original_2020_2025"
     recent = application[list(required)].copy()
     recent["source"] = "application_2026_plus"
     if original.work_id.duplicated().any() or recent.work_id.duplicated().any():
@@ -113,7 +126,7 @@ def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
     combined = combined.loc[~(combined.doi_key.ne("") & combined.doi_key.duplicated())]
     combined = combined.loc[~(combined.title_key.ne("") & combined.title_key.duplicated())]
     combined["text"] = combined.title_clean + "\n" + combined.abstract_clean
-    fit = combined.loc[(combined.source.eq("original_2020_2023") |
+    fit = combined.loc[(combined.source.eq("original_2020_2025") |
                         combined.publication_date.lt(quarter_start)) &
                        combined.primary_topic_id.isin(classes)].copy()
     holdout = combined.loc[combined.source.eq("application_2026_plus") &
@@ -264,7 +277,7 @@ def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
     except RefreshSkipped as exc:
         record = {**preview, "status": "skipped", "reason": str(exc),
                   "created_at_utc": datetime.now(timezone.utc).isoformat(),
-                  "uses_2025_final_test": False}
+                  "historical_training_years": "2020-2025"}
         _write_json_atomic(skip_path, record)
         return {**record, "deployed": False, "output_dir": str(skip_path)}
 
@@ -273,9 +286,10 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
              start: date, end: date, state: dict, preview: dict, run_dir: Path, *,
              promote_on_pass: bool, web_dir: Path | None) -> dict:
     split = json.loads((integrated / "split_manifest.json").read_text())
-    train_path = integrated / "train.parquet"
-    if split.get("status") != "complete" or file_sha256(train_path) != split["outputs"]["train.parquet"]["sha256"]:
-        raise ValueError("Original training source checksum mismatch")
+    sources = {name: integrated / name for name in HISTORICAL_SPLITS}
+    if split.get("status") != "complete" or any(
+            file_sha256(path) != split["outputs"][name]["sha256"] for name, path in sources.items()):
+        raise ValueError("Historical labelled source checksum mismatch")
     manifest = json.loads((base_dir / "manifest.json").read_text())
     frozen = json.loads((base_dir / "frozen_config.json").read_text())
     if (manifest.get("status") != "complete" or
@@ -302,7 +316,8 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
         # The collector never backfills automatically, so this cannot heal by retrying.
         raise RefreshSkipped(f"Application sync coverage starts {first}, after the "
                              f"evaluation quarter start {start}; the quarter is incomplete")
-    original = pd.read_parquet(train_path, columns=["work_id", "title", "abstract", "doi", "primary_topic_id", "publication_date"])
+    columns = ["work_id", "title", "abstract", "doi", "primary_topic_id", "publication_date"]
+    original = pd.concat([pd.read_parquet(path, columns=columns) for path in sources.values()], ignore_index=True)
     application = pd.read_parquet(application_path, columns=["work_id", "title", "abstract", "doi", "primary_topic_id", "publication_date"])
     fit, holdout, counts = _source_rows(original, application, start, end, set(classes))
     calibration, evaluation = split_recent_holdout(holdout, classes)
@@ -343,9 +358,10 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
         joblib.dump(candidate, stage / "model.joblib", compress=3)
         config = {**frozen, "model_version": run_dir.name, "threshold": threshold,
                   "confirmation_floor": floor,
-                  "training_source": "original 2020-2023 plus pre-quarter 2026+ application works",
-                  "validation_source": f"disjoint calibration/evaluation in {start} to {end}",
-                  "final_2025_test": "NOT_USED_FOR_REFRESH"}
+                  "training_source": "labelled 2020-2025 integrated split plus pre-quarter 2026+ application works",
+                  "validation_source": f"disjoint calibration/evaluation in {start} to {end}"}
+        config.pop("final_2025_test", None)
+        config.pop("human_validation", None)
         (stage / "frozen_config.json").write_text(json.dumps(config, indent=2) + "\n")
         shutil.copyfile(base_dir / "topic_catalogue.json", stage / "topic_catalogue.json")
         files = {p.name: {"sha256": file_sha256(p), "bytes": p.stat().st_size}
@@ -353,12 +369,12 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
         result = {**preview, **counts, **metrics, "status": "complete",
                   "bundle_kind": "quarterly_refresh", "model_version": run_dir.name,
                   "created_at_utc": datetime.now(timezone.utc).isoformat(),
-                  "training_source_sha256": file_sha256(train_path),
+                  "training_sources_sha256": {name: file_sha256(path) for name, path in sources.items()},
                   "application_source_sha256": file_sha256(application_path),
                   "baseline_model_sha256": file_sha256(base_dir / "model.joblib"),
                   "candidate_model_sha256": files["model.joblib"]["sha256"],
                   "web_manifest_sha256": manifest["web_manifest_sha256"],
-                  "files": files, "uses_2025_final_test": False,
+                  "files": files, "historical_training_years": "2020-2025",
                   "promotion_requested": promote_on_pass,
                   "activation_state": "read_active_json_pointer"}
         (stage / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")

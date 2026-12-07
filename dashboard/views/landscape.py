@@ -5,7 +5,9 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.evidence import ROOT, load_published_evidence
-from ai_research_trends.web.ui import YEAR_LABELS, caption, chart, header, published_figure, research_data
+from ai_research_trends.web.ui import (YEAR_LABELS, caption, chart, header, human_date, published_figure,
+                                       research_data, ytd_caveat, ytd_period, ytd_snapshot)
+from ai_research_trends.web.ytd_counts import change_percent
 
 data = research_data()
 header("Research Landscape",
@@ -25,6 +27,23 @@ with tabs[0]:
                                                                          format="%+.1f%%")})
     caption("Complete OpenAlex aggregation, 2020–2025",
             "Defined primary subfields 1702/1707, article/review/preprint; not the detailed sample.")
+    snapshot = ytd_snapshot()
+    if snapshot:
+        current, previous = snapshot["current"], snapshot["previous"]
+        st.subheader(f"{current['year']} so far")
+        st.badge("Exploratory · live snapshot", icon=":material/science:", color="orange")
+        change = change_percent(snapshot)
+        a, b, c = st.columns(3)
+        a.metric(f"Works, {ytd_period(snapshot)} {current['year']}", f"{current['works']:,}", height="stretch",
+                 delta=None if change is None else f"{change:+.1f}% vs same span of {previous['year']}",
+                 delta_color="off")
+        b.metric(f"Same span of {previous['year']}", f"{previous['works']:,}", height="stretch")
+        c.metric(f"Live {snapshot['previous_full_year']['year']} full year",
+                 f"{snapshot['previous_full_year']['works']:,}", height="stretch",
+                 help="From the same live snapshot, for context on how far earlier years have shifted.")
+        study_previous = frame.loc[frame.year.eq(snapshot["previous_full_year"]["year"]), "work_count"]
+        caption(f"Live OpenAlex aggregate snapshot {human_date(snapshot['retrieved_at_utc'])}, same population "
+                "definition", ytd_caveat(snapshot, int(study_previous.iloc[0]) if len(study_previous) else None))
     published_figure("reports/figures/phase4/rq1_native_topic_trends.png",
                      "Overlapping native-topic aggregate series within the defined AI/CV corpus; counts cannot be "
                      "summed.")

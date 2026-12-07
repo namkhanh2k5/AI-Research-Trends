@@ -7,7 +7,8 @@ import pandas as pd
 import pytest
 
 from ai_research_trends.preprocessing.validate_tables import file_sha256
-from ai_research_trends.web.paper_discovery import PaperDiscovery, build_index, prepare_papers, verify_index
+from ai_research_trends.web.paper_discovery import (PaperDiscovery, _vocabulary_rows, build_index, prepare_papers,
+                                                    verify_index)
 from ai_research_trends.web.service import suggestion_message
 
 
@@ -156,3 +157,29 @@ def test_user_facing_abstention_states(status):
         assert "fourteen supported topics" in text
     with pytest.raises(ValueError):
         suggestion_message("invalid")
+
+
+def test_vocabulary_subset_keeps_history_and_samples_synced_works_by_hash(monkeypatch):
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.VOCABULARY_FIT_LIMIT", 4)
+    papers = pd.DataFrame({"work_id": [f"https://openalex.org/W{i}" for i in range(8)]})
+    synced = {f"https://openalex.org/W{i}" for i in range(2, 8)}
+    rows = _vocabulary_rows(papers, synced)
+    assert len(rows) == 4 and {0, 1} <= set(rows)  # both historical papers, two synced ones
+    assert list(rows) == sorted(rows)
+    assert list(_vocabulary_rows(papers.iloc[::-1].reset_index(drop=True), synced)) == sorted(
+        7 - i for i in rows)  # chosen by Work ID hash, not by row order
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.VOCABULARY_FIT_LIMIT", 8)
+    assert _vocabulary_rows(papers, synced) is None
+
+
+def test_batched_transform_matches_a_single_fit_transform(tmp_path, tiny_index, monkeypatch):
+    """With every paper in the fit set, batching must not change a single byte."""
+    source = tmp_path / "source" / "works.parquet"
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.verify_web_data", lambda path: None)
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.VOCABULARY_FIT_LIMIT", 2)
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.TRANSFORM_BATCH", 1)
+    batched = tmp_path / "batched"
+    build_index(source, tmp_path / "web", batched, min_df=1)
+    a, b = verify_index(batched), verify_index(tiny_index)
+    assert a["stats"]["vocabulary_fit_works"] == a["stats"]["indexed_works"] == b["stats"]["indexed_works"]
+    assert a["files"] == b["files"]

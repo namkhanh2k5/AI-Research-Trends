@@ -7,6 +7,7 @@ an estimate of relevance against human judgments. No OpenAlex requests occur.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import tempfile
@@ -121,6 +122,26 @@ def _load_vectorizer(path: Path) -> TfidfVectorizer:
     return vectorizer
 
 
+VOCABULARY_FIT_LIMIT = 30000
+TRANSFORM_BATCH = 20000
+
+
+def _vocabulary_rows(papers: pd.DataFrame, application_ids: set[str]) -> np.ndarray | None:
+    """Row positions that fit the vocabulary and IDF, or None to fit on every paper.
+
+    The original sample is always included; synced works fill the remainder in a
+    deterministic hash order, so the same corpus always yields the same index.
+    """
+    if len(papers) <= VOCABULARY_FIT_LIMIT:
+        return None
+    synced = papers.work_id.isin(application_ids).to_numpy()
+    historical = np.flatnonzero(~synced)
+    room = max(0, VOCABULARY_FIT_LIMIT - len(historical))
+    candidates = np.flatnonzero(synced)
+    order = sorted(candidates, key=lambda i: hashlib.sha256(papers.work_id.iat[i].encode()).hexdigest())
+    return np.sort(np.concatenate([historical, np.asarray(order[:room], dtype=int)]))
+
+
 def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: int = 2,
                 application_works_path: Path | None = None) -> dict:
     """Create a new immutable directory; never overwrite an existing index."""
@@ -161,7 +182,18 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
     vectorizer = TfidfVectorizer(lowercase=True, strip_accents=None, stop_words="english",
                                  ngram_range=(1, 2), min_df=min_df, max_features=50000,
                                  sublinear_tf=True, dtype=np.float32)
-    matrix = vectorizer.fit_transform(papers.document).tocsr()
+    fit_rows = _vocabulary_rows(papers, application_ids)
+    if fit_rows is None:
+        matrix = vectorizer.fit_transform(papers.document).tocsr()
+        stats["vocabulary_fit_works"] = int(len(papers))
+    else:
+        # Fitting unigram+bigram vocabularies on every synced work needs memory
+        # that grows faster than the corpus; transforming in batches does not.
+        vectorizer.fit(papers.document.iloc[fit_rows])
+        matrix = sparse.vstack([vectorizer.transform(papers.document.iloc[i:i + TRANSFORM_BATCH])
+                                for i in range(0, len(papers), TRANSFORM_BATCH)], format="csr")
+        stats["vocabulary_fit_works"] = int(len(fit_rows))
+    matrix.sort_indices()  # canonical bytes whichever path built the matrix
     if matrix.shape[0] != len(papers) or matrix.shape[1] == 0:
         raise ValueError("Invalid TF-IDF matrix")
     output_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -185,6 +217,8 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
                     "configuration": {"method": "tfidf_cosine", "min_df": min_df,
                         "ngram_range": [1, 2], "max_features": 50000, "sublinear_tf": True,
                         "title_weight": 2, "abstract_min_words": 8, "title_min_words": 5,
+                        "vocabulary_fit": (f"all works up to {VOCABULARY_FIT_LIMIT:,}; above that, every historical "
+                                           "work plus synced works in SHA-256(Work ID) order up to the limit"),
                         "deduplication": "exact DOI, then exact normalized title+abstract"},
                     "files": files}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

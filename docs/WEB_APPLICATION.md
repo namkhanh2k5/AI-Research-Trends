@@ -26,13 +26,24 @@ browsing nor inference calls OpenAlex.
 - Home and Research Landscape distinguish complete defined-population RQ1
   counts from original-sample RQ2–RQ4 results. Topic Briefs show official
   descriptions, population trends and sample context for the selected topic.
+- Home, RQ1 and Topic Briefs also show **exploratory 2026 year-to-date counts**
+  from `openalex-ytd-counts`: the same population definition counted from
+  1 January to the snapshot date, and over the same span of 2025 from the same
+  live snapshot. They live in `data/application/ytd_counts/`, outside the
+  checksummed research package. OpenAlex keeps re-indexing earlier years (live
+  2025 was 203,421 works on 2026-12-07, against 232,476 in the study snapshot),
+  so 2026 is compared only with the same-snapshot 2025 span, never with the
+  study's annual series. The sync unit refreshes the snapshot when it is 14 or
+  more days old.
 - Classification requires a nonblank title and an abstract of at least 50
   characters/eight words. Top-three topic suggestions and raw SVM score-strength
   statuses are **not calibrated probabilities**. `no_confident_match` means
   possible absence from fourteen chosen topics, not from all AI. A person must
   confirm or manually override. Draft edits invalidate previous suggestions.
-- Paper Explorer filters and paginates only the original 12,000 sampled works.
-  Literal keyword search is distinct from similarity-based discovery.
+- Paper Explorer filters and paginates either the original 12,000 sampled works
+  or the verified synced 2026 works (keyword, primary topic, type, publication
+  month). Synced works are not a sample, and their citation counts are very
+  young. Literal keyword search is distinct from similarity-based discovery.
 - Paper Discovery requires a descriptive title of at least five words/20
   characters; a supplied abstract needs eight words/50 characters. It returns
   up to 20 lexically similar indexed papers, with optional year,
@@ -44,7 +55,10 @@ browsing nor inference calls OpenAlex.
 The discovery builder checks the Phase 3 works and web-package source hashes,
 deduplicates exact DOI and normalized title/abstract matches, repeats the title
 twice, and fits word unigram/bigram TF-IDF (`min_df=2`, ≤50,000 features,
-sublinear TF, English stop words, float32). It saves a sparse matrix, portable
+sublinear TF, English stop words, float32). Above 30,000 papers the vocabulary
+and IDF are fitted on every historical paper plus synced papers in SHA-256(Work
+ID) order up to 30,000, and all papers are transformed in batches, which keeps
+peak memory near 2 GB for a full year of synced works. It saves a sparse matrix, portable
 vocabulary/IDF JSON and display metadata, with SHA-256 and sizes in an immutable
 manifest. It is Git-ignored and rebuildable; no full-text paper collection,
 live API call or automatic app-start rebuild is performed. Non-English content
@@ -144,14 +158,31 @@ and a new index, but never moves the latest covered publication date backward.
 An oversized *multi-day* backlog is automatically split into daily
 windows; an oversized **single day** cannot be split by this policy. Stop,
 inspect its `expected_count`/`last_error`, and increase `--max-records` only
-if the complete day fits the supported 10,000-record cap and available API
-quota. Otherwise leave the date incomplete and arrange a separately reviewed
+if the complete day fits the supported 60,000-record cap and available API
+quota. OpenAlex dates year-only works to 1 January, so that day can be very
+large (46,247 works for 2026-01-01). Otherwise leave the date incomplete and arrange a separately reviewed
 collection method; do not advance the checkpoint to a later date. For a
 backlog exceeding `--max-days`, invoke consecutive explicit date chunks in
 chronological order. A manually chosen range that starts after the next
 unprocessed date is rejected instead of silently creating a gap. A complete
 but empty day still advances coverage, while
 collecting zero application records.
+
+To fill an earlier range in one go, `--backfill --from-date A --to-date B`
+counts every day first, then groups consecutive days into windows of about
+`--window-records` works (default 20,000; a day above that gets its own window)
+and runs one verified sync per window, so the index is rebuilt once per window
+rather than once per day. A failed window stops the backfill; rerun it from that
+window's start date. This store's backfill of 2026-01-01 to 2026-11-02
+(283,280 works counted on 2026-12-07, planned as 14 windows) used:
+
+```bash
+openalex-sync-application --backfill --from-date 2026-01-01 --to-date 2026-11-02 \
+  --max-records 60000 --window-records 20000           # dry run: counts and window plan
+openalex-sync-application --backfill --from-date 2026-01-01 --to-date 2026-11-02 \
+  --max-records 60000 --window-records 20000 --execute
+openalex-prune-application-sync --keep 2 --execute
+```
 
 Each completed run retains raw pages, a manifest, a cumulative application
 Parquet snapshot and, when nonempty, a rebuilt TF-IDF index. The manifest

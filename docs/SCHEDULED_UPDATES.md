@@ -54,13 +54,16 @@ it without `--execute` to preview. See
 ## 2. Every three months: evaluated model and conditional auto-promotion
 
 From the 15th of January/April/July/October, `openalex-refresh-model` attempts
-to train a new TF-IDF + Linear SVM (`C=1`) using the checksum-verified original
-2020–2023 training split plus eligible new application works **earlier** than
-the most recently completed calendar quarter. That quarter is an untouched
+to train a new TF-IDF + Linear SVM (`C=1`) using every checksum-verified
+labelled 2020–2025 work of the integrated split (2020–2023 train, 2024
+development and 2025 test tables) plus eligible new application works
+**earlier** than the most recently completed calendar quarter. That quarter is an untouched
 temporal holdout. Exact Work ID, DOI and normalized-title overlaps are excluded
 across train/holdout. Both sources use the original ML cohort's nonblank title,
-non-boilerplate and minimum 30-word abstract rule. No 2024 development labels or 2025 final-test labels are
-read. The frozen catalogue and approved baseline model are checksum-verified.
+non-boilerplate and minimum 30-word abstract rule. The 2024 and 2025 tables
+already served their one-off evaluation of the frozen model, so later
+candidates learn from them; each candidate is judged only on the recent quarter.
+The frozen catalogue and approved baseline model are checksum-verified.
 The recent quarter is deterministically divided into disjoint calibration and
 evaluation halves. Each half must contain at least 100 works, at least 70
 selected-topic works, at least 20 outside-catalogue works, and at least three
@@ -95,10 +98,12 @@ immediately. Failures are handled by type:
   few new training works, a quarter below the support minimums, or a sync store
   whose coverage starts after the quarter start.
 
-The collector never backfills on its own. For example, a store whose first sync
-covered 2026-11-03 cannot evaluate 2026-Q4, so the attempt on 2027-01-15 is
-recorded as skipped. Its first complete quarter is 2027-Q1, attempted from
-2027-04-15.
+Coverage is the contiguous run of completed sync windows that ends at the
+latest covered date; a gap cuts it. The collector never backfills on its own,
+but an explicit backfill does (`openalex-sync-application --backfill`, see the
+[web sync guide](WEB_APPLICATION.md#optional-openalex-application-sync)). This
+store's backfill from 2026-01-01 started on 2026-12-07; once it completes,
+2026-Q4 is the first quarter attempted, on 2027-01-15.
 
 ```bash
 openalex-refresh-model --as-of 2027-01-15          # dry run, no training

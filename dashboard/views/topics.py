@@ -5,7 +5,7 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.service import topic_brief
-from ai_research_trends.web.ui import chart, header, research_data, show_brief
+from ai_research_trends.web.ui import chart, header, research_data, show_brief, ytd_period, ytd_snapshot
 
 data = research_data()
 header("Topic Explorer", "Browse native OpenAlex topics directly—no model or draft required.")
@@ -25,7 +25,18 @@ with compare_tab:
          "sample_median_citations": item["sample_citation_median"]}
         for item in (first, second)
     ])
+    snapshot = ytd_snapshot()
+    ytd_columns = {}
+    if snapshot:
+        year = snapshot["current"]["year"]
+        current_label = f"{year} so far ({ytd_period(snapshot)}, exploratory)"
+        previous_label = f"Same span of {snapshot['previous']['year']}"
+        comparison[current_label] = [snapshot["current"]["topic_works"][t["topic_id"]] for t in (first, second)]
+        comparison[previous_label] = [snapshot["previous"]["topic_works"][t["topic_id"]] for t in (first, second)]
+        ytd_columns = {label: st.column_config.NumberColumn(label, format="localized")
+                       for label in (current_label, previous_label)}
     st.dataframe(comparison, hide_index=True, column_config={
+        **ytd_columns,
         "topic": "Topic",
         "primary_topic_sample_works": st.column_config.NumberColumn("Primary-topic sample works", format="localized"),
         "any_topic_sample_works": st.column_config.NumberColumn("Any-topic sample works", format="localized"),
