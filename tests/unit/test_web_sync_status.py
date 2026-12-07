@@ -17,7 +17,9 @@ def test_web_freshness_and_current_test_disclosure():
     assert service.with_freshness(old, now=now, stale_after_hours=96)["stale"] is False
     notice = service.current_2025_test_notice().lower()
     assert "evaluated once" in notice and "frozen before" in notice
-    active_app = Path("dashboard/app.py").read_text(encoding="utf-8").lower()
+    sources = [*Path("dashboard").rglob("*.py"), Path("src/ai_research_trends/web/ui.py")]
+    active_app = "\n".join(path.read_text(encoding="utf-8").lower() for path in sources)
+    assert "views/classify.py" in {path.relative_to("dashboard").as_posix() for path in sources[:-1]}
     for stale in ("remains sealed", "validation is pending", "has not been completed"):
         assert stale not in active_app
 

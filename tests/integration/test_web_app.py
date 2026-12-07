@@ -53,6 +53,12 @@ def test_no_automatic_placement():
         classify(Unsafe(), "A title", text)
 
 
+# Page files registered by st.navigation in dashboard/app.py, relative to that script.
+VIEWS = {"Research Landscape": "views/landscape.py", "Topic Explorer": "views/topics.py",
+         "Classify My Research": "views/classify.py", "Paper Explorer": "views/papers.py",
+         "Methodology & Model Evaluation": "views/methodology.py", "Home": "views/home.py"}
+
+
 def test_app_loads_home():
     if not artifact_paths()[0].exists():
         pytest.skip("Verified local web artifacts absent from clean clone")
@@ -69,12 +75,11 @@ def test_every_public_page_renders_without_unwanted_inference():
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"), default_timeout=40).run()
-    for name in ("Research Landscape", "Topic Explorer", "Classify My Research", "Paper Explorer",
-                 "Methodology & Model Evaluation", "Home"):
-        app.sidebar.radio[0].set_value(name).run()
-        assert not app.exception, name
+    for name, view in VIEWS.items():
+        app.switch_page(view).run()
+        assert not app.exception, (name, [error.value for error in app.exception])
         expected = "Explore AI" if name == "Home" else name
-        assert any(expected in heading.value for heading in app.title), name
+        assert any(expected in heading.value for heading in app.title), (name, [t.value for t in app.title])
 
 
 def test_actual_local_inference_requires_confirmation():
@@ -100,7 +105,7 @@ def test_app_confirmation_and_stale_draft_state():
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
                             default_timeout=45).run()
-    app.sidebar.radio[0].set_value("Classify My Research").run()
+    app.switch_page(VIEWS["Classify My Research"]).run()
     app.text_input[0].set_value("Interpretable medical image segmentation").run()
     app.text_area[0].set_value(
         "This synthetic draft investigates convolutional neural networks for medical image segmentation "
@@ -128,7 +133,7 @@ def test_paper_discovery_works_without_topic_suggestion_and_resets_on_edit():
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
                             default_timeout=45).run()
-    app.sidebar.radio[0].set_value("Classify My Research").run()
+    app.switch_page(VIEWS["Classify My Research"]).run()
     app.text_input[0].set_value("Neural machine translation with attention models").run()
     app.button[2].click().run()
     assert not app.exception
@@ -147,7 +152,7 @@ def test_manual_topic_confirmation_does_not_require_inference():
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
                             default_timeout=45).run()
-    app.sidebar.radio[0].set_value("Classify My Research").run()
+    app.switch_page(VIEWS["Classify My Research"]).run()
     selected = app.selectbox[0].options[1]
     app.selectbox[0].set_value(selected).run()
     app.button[1].click().run()

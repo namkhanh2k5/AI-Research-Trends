@@ -4,10 +4,14 @@ The local Streamlit app has six pages: Home, Research Landscape (RQ1–RQ4),
 Topic Explorer, Classify My Research, Paper Explorer and Methodology/Model
 Evaluation. Start it with `streamlit run dashboard/app.py --server.address
 127.0.0.1`. It is a research prototype, not a public hosted service.
-Each page can be bookmarked as `?page=landscape`, `topics`, `classify`,
-`papers` or `methodology`. `.streamlit/config.toml` sets the accent colour for
-both light and dark mode and hides developer-only toolbar controls; restart the
-server after changing it.
+Each page has its own address, for example `/landscape`, `/topics`,
+`/classify`, `/papers` or `/methodology`. `.streamlit/config.toml` sets the
+accent colour for both light and dark mode and hides developer-only toolbar
+controls; restart the server after changing it.
+
+`dashboard/app.py` sets up the sidebar navigation and data-status card; each
+page is a script in `dashboard/views/`, and shared display helpers live in
+`ai_research_trends.web.ui`.
 
 Browser → `dashboard/app.py` → `ai_research_trends.web.service` → verified
 `ResearchData`/web package. Only “Suggest topics” loads the trusted frozen

@@ -1,0 +1,40 @@
+"""Topic Explorer: native OpenAlex topic briefs and a two-topic comparison."""
+
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+from ai_research_trends.web.service import topic_brief
+from ai_research_trends.web.ui import chart, header, research_data, show_brief
+
+data = research_data()
+header("Topic Explorer", "Browse native OpenAlex topics directly—no model or draft required.")
+items = data.get_topics()
+names = {item["topic_id"]: item["official_name"] for item in items}
+selected = st.selectbox("Choose a topic", items, format_func=lambda t: f"{t['official_name']} ({t['topic_id']})")
+brief_tab, compare_tab = st.tabs(["Topic brief", "Compare two topics"])
+with brief_tab:
+    show_brief(topic_brief(data, selected["topic_id"]), names)
+with compare_tab:
+    other = st.selectbox("Second topic", [t for t in items if t != selected], format_func=lambda t: t["official_name"])
+    first = topic_brief(data, selected["topic_id"])
+    second = topic_brief(data, other["topic_id"])
+    comparison = pd.DataFrame([
+        {"topic": item["official_name"], "primary_topic_sample_works": item["sample_primary_topic_works"],
+         "any_topic_sample_works": item["sample_any_topic_works"],
+         "sample_median_citations": item["sample_citation_median"]}
+        for item in (first, second)
+    ])
+    st.dataframe(comparison, hide_index=True, column_config={
+        "topic": "Topic",
+        "primary_topic_sample_works": st.column_config.NumberColumn("Primary-topic sample works", format="localized"),
+        "any_topic_sample_works": st.column_config.NumberColumn("Any-topic sample works", format="localized"),
+        "sample_median_citations": st.column_config.NumberColumn("Median observed citations", format="%g")})
+    counts = pd.DataFrame({"year": [int(y) for y in first["population_topic_year_counts"]],
+                           first["official_name"]: list(first["population_topic_year_counts"].values()),
+                           second["official_name"]: list(second["population_topic_year_counts"].values())})
+    chart(px.line(counts, x="year", y=[first["official_name"], second["official_name"]], markers=True,
+                  labels={"year": "Publication year", "value": "Works"}),
+          "OpenAlex native-topic population series")
+    st.caption("Compatible native-topic aggregate definition, but snapshot times may differ and topic memberships "
+               "overlap. Sample counts and citation medians are descriptive only; no topic quality ranking.")
