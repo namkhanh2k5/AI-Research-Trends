@@ -212,12 +212,18 @@ SYNCED_SORTS = {"publication_date_desc": (["publication_date", "work_id"], [Fals
 
 
 def load_synced_works(path: Path):
-    """Display columns of the verified synced store (abstracts are not needed to browse)."""
+    """Display columns of the verified synced store (abstracts are not needed to browse).
+
+    ``month`` is ``YYYY-MM``, except ``YYYY-01-01`` for works dated 1 January:
+    OpenAlex gives that date to works that state only a year, so the day holds
+    several times a normal month and is kept out of the January total.
+    """
     import pandas as pd
 
     frame = pd.read_parquet(path, columns=list(SYNCED_COLUMNS))
-    frame["publication_date"] = frame["publication_date"].astype(str)
-    frame["month"] = frame["publication_date"].str[:7]
+    dates = frame["publication_date"].astype(str)
+    frame["publication_date"] = dates
+    frame["month"] = dates.str[:7].where(~dates.str.endswith("-01-01"), dates)
     return frame
 
 

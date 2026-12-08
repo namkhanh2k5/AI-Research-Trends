@@ -173,7 +173,8 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch):
 
     works = tmp_path / "application_works.parquet"
     pd.DataFrame([{"work_id": f"https://openalex.org/W{i}", "title": f"Synced segmentation paper {i}",
-                   "abstract": None, "publication_date": f"2026-0{1 + i % 3}-15", "publication_year": 2026,
+                   "abstract": None, "publication_date": "2026-01-01" if i == 0 else f"2026-0{1 + i % 3}-15",
+                   "publication_year": 2026,
                    "work_type": "article", "doi": None, "primary_topic_id": "https://openalex.org/T10052",
                    "cited_by_count": i, "first_seen_at_utc": "x", "last_seen_at_utc": "x"}
                   for i in range(25)]).to_parquet(works)
@@ -187,6 +188,9 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch):
     assert not app.exception, [error.value for error in app.exception]
     assert any("25 matching synced works" in caption.value for caption in app.caption)
     assert len(app.expander) == 20 and "Synced segmentation paper" in app.expander[0].label
+    assert app.selectbox(key="paper_month").options == [
+        "All months", "March 2026", "February 2026", "January 2026 · from 2 January",
+        "Dated 1 January 2026 · mostly year-only"]
     app.selectbox(key="paper_month").set_value("2026-02").run()
     assert any("8 matching synced works" in caption.value for caption in app.caption)
     monkeypatch.setattr(service, "sync_status", lambda: None)

@@ -10,8 +10,8 @@ import pytest
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.paper_discovery import PaperDiscovery, build_index, verify_index
 from ai_research_trends.web.sync import (
-    MAX_RECORDS_LIMIT, backfill_windows, daily_windows, normalize_application_work, publication_filter,
-    read_sync_status, sync, sync_daily,
+    MAX_RECORDS_LIMIT, backfill_windows, daily_windows, normalize_application_work, planned_windows,
+    publication_filter, read_sync_status, sync, sync_daily,
 )
 
 
@@ -361,3 +361,70 @@ def test_backfill_windows_reject_gaps_and_days_above_the_cap():
     with pytest.raises(ValueError, match="Invalid sync limits"):
         sync(root=Path("unused"), original_works=Path("unused"), web_dir=Path("unused"),
              original_index=Path("unused"), client=None, max_records=MAX_RECORDS_LIMIT + 1)
+
+
+def test_planned_windows_isolate_days_above_the_daily_cap():
+    days = [date(2026, 1, day) for day in range(1, 6)]
+    counts = dict(zip(days, [5, 5, 50, 5, 5]))
+    assert planned_windows(counts, target=10, day_cap=20) == [
+        (days[0], days[1]), (days[2], days[2]), (days[3], days[4])]
+    assert planned_windows(dict(zip(days, [0] * 5)), target=10, day_cap=20) == [(days[0], days[4])]
+
+
+class RangeClient:
+    """Serves every work in a filter's publication-date range on a single page."""
+
+    def __init__(self, per_day, *, oversized_day=None):
+        self.per_day = per_day
+        self.oversized_day = oversized_day
+        self.paged = []
+
+    def _days(self, params):
+        text = params["filter"]
+        first = text.split("from_publication_date:", 1)[1][:10]
+        last = text.split("to_publication_date:", 1)[1][:10]
+        return first, last, [day for day in sorted(self.per_day) if first <= day <= last]
+
+    def get_json(self, path, params):
+        first, _, days = self._days(params)
+        return {"meta": {"count": 11 if first == self.oversized_day
+                         else sum(self.per_day[day] for day in days)}}
+
+    def request(self, path, params):
+        first, last, days = self._days(params)
+        self.paged.append((first, last))
+        rows = [work(int(day[-2:]) * 10 + item, f"Neural translation research on {day} item {item}", day=day)
+                for day in days for item in range(self.per_day[day])]
+        return Response(page(rows, 11 if self.oversized_day in days else len(rows), None))
+
+
+def _grouped(tmp_path, source, client, start, end, rebuilds):
+    original, web, old_index, _ = source
+
+    def rebuild(a, b, c, **kw):
+        rebuilds.append(c)
+        return build_index(a, b, c, min_df=1, **kw)
+    return sync_daily(start=start, end=end, root=tmp_path / "app", original_works=original,
+                      web_dir=web, original_index=old_index, client=client, per_page=100,
+                      max_records=10, window_records=4, rebuild_index=rebuild)
+
+
+def test_regular_sync_groups_days_and_rebuilds_the_index_once_per_window(tmp_path, source):
+    client = RangeClient({"2026-01-02": 2, "2026-01-03": 2, "2026-01-04": 2, "2026-01-05": 1})
+    rebuilds = []
+    results = _grouped(tmp_path, source, client, date(2026, 1, 2), date(2026, 1, 5), rebuilds)
+    assert client.paged == [("2026-01-02", "2026-01-03"), ("2026-01-04", "2026-01-05")]
+    assert len(rebuilds) == len(results) == 2
+    state = read_sync_status(tmp_path / "app")
+    assert state["window_end"] == "2026-01-05"
+    assert state["application_rows"] == 7
+
+
+def test_grouped_sync_stops_alone_at_a_day_above_the_cap(tmp_path, source):
+    client = RangeClient({f"2026-01-0{day}": 1 for day in range(2, 6)}, oversized_day="2026-01-04")
+    with pytest.raises(RuntimeError, match="stopped at 2026-01-04;") as error:
+        _grouped(tmp_path, source, client, date(2026, 1, 2), date(2026, 1, 5), [])
+    assert "--from-date 2026-01-04 --to-date 2026-01-04" in str(error.value)
+    assert "exceeds max_records" in str(error.value.__cause__)
+    assert client.paged == [("2026-01-02", "2026-01-03"), ("2026-01-04", "2026-01-04")]
+    assert read_sync_status(tmp_path / "app")["window_end"] == "2026-01-03"

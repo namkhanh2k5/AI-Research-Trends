@@ -43,7 +43,10 @@ browsing nor inference calls OpenAlex.
 - Paper Explorer filters and paginates either the original 12,000 sampled works
   or the verified synced 2026 works (keyword, primary topic, type, publication
   month). Synced works are not a sample, and their citation counts are very
-  young. Literal keyword search is distinct from similarity-based discovery.
+  young. OpenAlex dates works that state only a year as 1 January, so the month
+  filter lists "Dated 1 January" separately (46,247 works for 2026) and
+  "January" covers 2–31 January. Literal keyword search is distinct from
+  similarity-based discovery.
 - Paper Discovery requires a descriptive title of at least five words/20
   characters; a supplied abstract needs eight words/50 characters. It returns
   up to 20 lexically similar indexed papers, with optional year,
@@ -106,10 +109,14 @@ If no valid sync exists, discovery falls back to the original index.
 
 The fallback queries OpenAlex works with publication dates in a bounded 2026+
 window, the same approved primary AI/CV subfields (1702/1707), article/review/
-preprint types, and explicit non-retracted status. By default it scans three
-days as **separate daily windows**, each capped at 3,000 works. A failed or
-oversized day stops before any later date is processed; no incomplete day is
-published. At most 31 days are processed per invocation by default. Use
+preprint types, and explicit non-retracted status. It starts three days before
+the last covered date and caps every day at 3,000 works. With `--execute` it
+first counts each day (one request per day), then groups consecutive days into
+windows of about `--window-records` works (default 20,000), so the full index is
+rebuilt once per window rather than once per day. A day above the cap runs as a
+window of its own and fails there. A failed window stops before any later date
+is processed; no incomplete window is published. At most 31 days are processed
+per invocation by default. Use
 explicit `--from-date` and `--to-date` for a bounded manual
 backfill. The 2020–2025 research corpus definition is not changed.
 
@@ -133,7 +140,7 @@ openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --e
 openalex-sync-application --resume sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --max-records 3000 --execute
 ```
 
-The default command previews every daily window/filter. `--execute` uses the
+The default command previews the days and filter to be synced. `--execute` uses the
 existing retry/rate-limit client and cursor pagination (100 records per page).
 Each response body is persisted atomically under `runs/<run-id>/raw_pages/`
 with a SHA-256 checkpoint. On resume every prior page's ordered Work IDs,

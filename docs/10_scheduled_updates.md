@@ -15,8 +15,10 @@ checks the last *successful* sync timestamp and invokes the existing
 `openalex-sync-application` only when at least 14 days have elapsed. A failed
 attempt is retried at the next daily timer firing. The daily check also catches
 up after a sleeping laptop wakes; a fixed weekday cron expression is not a
-reliable 14-day interval. The underlying collector still checks each day in
-order, applies the approved AI/CV subfield/type/non-retraction filter to a
+reliable 14-day interval. The underlying collector counts each day, groups
+consecutive days into windows of about 20,000 works and syncs them in date
+order, so a 14-day run usually rebuilds the index once rather than once per
+day. It applies the approved AI/CV subfield/type/non-retraction filter to a
 separate 2026+ application window, verifies cursor checkpoints, preserves raw
 pages, and atomically publishes the new application index only on success.
 

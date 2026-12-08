@@ -53,9 +53,19 @@ if source == "sample":
                                   oa_status=oa, sort=sort, page=page, page_size=20)
 else:
     frame = synced_works(status["application_works"], status["application_sha256"])
-    months = sorted(frame.month.dropna().unique(), reverse=True)
+    # Newest month first; "dated 1 January" (YYYY-01-01) follows its January.
+    months = sorted(frame.month.dropna().unique(), key=lambda x: (x[:7], len(x) == 7), reverse=True)
+
+    def month_label(value: str | None) -> str:
+        if value is None:
+            return "All months"
+        if len(value) == 10:
+            return f"Dated 1 January {value[:4]} · mostly year-only"
+        label = f"{datetime.strptime(value, '%Y-%m'):%B %Y}"
+        return f"{label} · from 2 January" if value.endswith("-01") else label
+
     month = b.selectbox("Publication month", [None, *months], on_change=reset_paper_page, key="paper_month",
-                        format_func=lambda x: "All months" if x is None else f"{datetime.strptime(x, '%Y-%m'):%B %Y}")
+                        format_func=month_label)
 
     def search(page: int) -> dict:
         return search_synced(frame, keyword=keyword, topic_id=topic_id, work_type=work_type, month=month,
@@ -107,4 +117,5 @@ else:
     caption(f"Verified local sync store, publications through {human_date(status['window_end'])}",
             f"{status['application_rows']:,} works collected from OpenAlex with the study's population filter. "
             "Not a sample: works appear as they are synced, citation counts are very young, and the primary "
-            "topic is OpenAlex's machine-assigned label.")
+            "topic is OpenAlex's machine-assigned label. OpenAlex dates works that give only a year as "
+            "1 January, so that day is listed separately from January.")

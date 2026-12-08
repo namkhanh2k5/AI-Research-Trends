@@ -189,19 +189,34 @@ def daily_windows(start: date, end: date, *, max_days: int = 31) -> list[date]:
     return [start + timedelta(days=offset) for offset in range(days)]
 
 
-def sync_daily(*, start: date, end: date, max_days: int = 31,
+def sync_daily(*, start: date, end: date, max_days: int = 31, window_records: int | None = None,
                **kwargs: Any) -> list[dict[str, Any]]:
-    """Commit one complete day at a time; stop at the first incomplete day."""
+    """Commit one window at a time in date order; stop at the first incomplete one.
+
+    Without ``window_records`` every day is its own window. With it, live per-day
+    counts group consecutive days into windows of about that many works, so the
+    full index is rebuilt once per window instead of once per day. Either way
+    ``max_records`` caps each day: a day above it runs as a window of its own,
+    fails there, and no later date is processed.
+    """
+    days = daily_windows(start, end, max_days=max_days)
+    if window_records is None:
+        windows = [(day, day) for day in days]
+    else:
+        counts = day_counts(kwargs["client"], start, end)
+        windows = planned_windows(counts, target=window_records, day_cap=kwargs["max_records"])
     completed: list[dict[str, Any]] = []
-    for day in daily_windows(start, end, max_days=max_days):
+    for first, last in windows:
+        span = str(first) if first == last else f"{first}..{last}"
+        cap = min(MAX_RECORDS_LIMIT, kwargs["max_records"] * ((last - first).days + 1))
         try:
-            completed.append(sync(start=day, end=day, **kwargs))
+            completed.append(sync(start=first, end=last, **{**kwargs, "max_records": cap}))
         except Exception as exc:
             raise RuntimeError(
-                f"Daily synchronization stopped at {day}; no later date was processed. "
+                f"Daily synchronization stopped at {span}; no later date was processed. "
                 f"The last published verified state remains available. "
-                f"Inspect that day's incomplete run manifest, then retry with "
-                f"--from-date {day} --to-date {day}; if its count exceeds max_records, "
+                f"Inspect that window's incomplete run manifest, then retry with "
+                f"--from-date {first} --to-date {last}; if a day's count exceeds max_records, "
                 f"raise the cap only within the supported {MAX_RECORDS_LIMIT:,} limit or investigate the API."
             ) from exc
     return completed
@@ -242,6 +257,28 @@ def backfill_windows(counts: dict[date, int], *, target: int, max_records: int) 
         first = first or day
         total += counts[day]
     windows.append((first, days[-1]))
+    return windows
+
+
+def planned_windows(counts: dict[date, int], *, target: int, day_cap: int) -> list[tuple[date, date]]:
+    """Windows for a regular sync: grouped as in a backfill, except that a day
+    above ``day_cap`` becomes a window of its own instead of stopping the plan,
+    so the windows before it are still committed before it fails.
+    """
+    if target < 1:
+        raise ValueError("Window target must be positive")
+    windows: list[tuple[date, date]] = []
+    segment: dict[date, int] = {}
+    for day in sorted(counts):
+        if counts[day] <= day_cap:
+            segment[day] = counts[day]
+            continue
+        if segment:
+            windows += backfill_windows(segment, target=target, max_records=max(target, day_cap))
+            segment = {}
+        windows.append((day, day))
+    if segment:
+        windows += backfill_windows(segment, target=target, max_records=max(target, day_cap))
     return windows
 
 
@@ -518,10 +555,13 @@ def main(argv: list[str] | None = None) -> int:
                         help="Collect an explicit earlier --from-date/--to-date range in multi-day windows "
                              "sized from live per-day counts, instead of one run per day")
     parser.add_argument("--window-records", type=int, default=20000,
-                        help="Backfill only: target works per window (one index rebuild per window)")
+                        help="Target works per window, grouped from live per-day counts; the index is "
+                             "rebuilt once per window (regular syncs and backfills)")
     parser.add_argument("--resume", metavar="RUN_ID")
     parser.add_argument("--execute", action="store_true", help="Perform bounded API collection; default is dry run")
     args = parser.parse_args(argv)
+    if args.window_records < 1:
+        parser.error("--window-records must be positive")
     state = read_sync_status(args.root)
     if args.resume:
         manifest = _read_json(_safe_run(args.root, args.resume) / "manifest.json")
@@ -548,6 +588,7 @@ def main(argv: list[str] | None = None) -> int:
             for a, b in windows]
     elif not args.resume:
         preview["daily_windows"] = [str(day) for day in daily_windows(start, end, max_days=args.max_days)]
+        preview["window_records"] = args.window_records  # days are grouped from live counts on --execute
     if not args.execute:
         print(json.dumps(preview, indent=2))
         return 0
@@ -570,7 +611,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"window": f"{first}..{last}", "retrieved": results[-1]["retrieved"],
                               "application_rows": results[-1]["application_rows"]}), flush=True)
     else:
-        results = sync_daily(start=start, end=end, max_days=args.max_days, **options)
+        results = sync_daily(start=start, end=end, max_days=args.max_days,
+                             window_records=args.window_records, **options)
     print(json.dumps([{"status": result["status"], "run_id": result["run_id"],
                        "window_end": result["window_end"], "retrieved": result["retrieved"],
                        "unique_ids": result["unique_ids"], "application_rows": result["application_rows"],

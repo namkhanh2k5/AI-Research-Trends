@@ -47,19 +47,25 @@ def test_synced_search_filters_sorts_and_pages(tmp_path):
             for i, (title, day, kind, topic, cited) in enumerate([
                 ("Image segmentation at scale", "2026-03-02", "article", "T10052", 5),
                 ("Segmentation of satellite images", "2026-11-20", "preprint", "T10052", 0),
-                ("Language models for translation", "2026-11-21", "article", "T10028", 9)])]
+                ("Language models for translation", "2026-11-21", "article", "T10028", 9),
+                ("Vision transformers revisited", "2026-01-01", "article", "T10052", 1),
+                ("Graph learning in January", "2026-01-15", "article", "T10028", 2)])]
     path = tmp_path / "application_works.parquet"
     pd.DataFrame(rows).to_parquet(path)
     frame = service.load_synced_works(path)
     assert "abstract" not in frame
     result = service.search_synced(frame, keyword="SEGMENTATION")
     assert result["total"] == 2 and result["items"][0]["publication_date"] == "2026-11-20"
-    assert service.search_synced(frame, topic_id="T10028")["total"] == 1
+    assert service.search_synced(frame, topic_id="T10028")["total"] == 2
     assert service.search_synced(frame, month="2026-03")["items"][0]["title"] == "Image segmentation at scale"
     assert service.search_synced(frame, work_type="preprint")["total"] == 1
     assert service.search_synced(frame, sort="citations_desc")["items"][0]["cited_by_count"] == 9
+    # Works dated 1 January (mostly year-only in OpenAlex) are kept out of January.
+    assert sorted(frame.month.unique()) == ["2026-01", "2026-01-01", "2026-03", "2026-11"]
+    assert [x["title"] for x in service.search_synced(frame, month="2026-01")["items"]] == ["Graph learning in January"]
+    assert service.search_synced(frame, month="2026-01-01")["items"][0]["publication_date"] == "2026-01-01"
     paged = service.search_synced(frame, page=2, page_size=2)
-    assert paged["total"] == 3 and len(paged["items"]) == 1
+    assert paged["total"] == 5 and len(paged["items"]) == 2
     with pytest.raises(ValueError):
         service.search_synced(frame, sort="random")
 
