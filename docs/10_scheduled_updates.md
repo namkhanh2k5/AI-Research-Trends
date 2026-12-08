@@ -102,8 +102,8 @@ Coverage is the contiguous run of completed sync windows that ends at the
 latest covered date; a gap cuts it. The collector never backfills on its own,
 but an explicit backfill does (`openalex-sync-application --backfill`, see the
 [web sync guide](09_web_application.md#optional-openalex-application-sync)). This
-store's backfill from 2026-01-01 started on 2026-12-07; once it completes,
-2026-Q4 is the first quarter attempted, on 2027-01-15.
+store's backfill completed on 2026-12-08, so its coverage runs without a gap
+from 2026-01-01, and 2026-Q4 is the first quarter attempted, on 2027-01-15.
 
 ```bash
 openalex-refresh-model --as-of 2027-01-15          # dry run, no training

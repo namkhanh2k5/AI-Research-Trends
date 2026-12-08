@@ -173,8 +173,13 @@ counts every day first, then groups consecutive days into windows of about
 `--window-records` works (default 20,000; a day above that gets its own window)
 and runs one verified sync per window, so the index is rebuilt once per window
 rather than once per day. A failed window stops the backfill; rerun it from that
-window's start date. This store's backfill of 2026-01-01 to 2026-11-02
-(283,280 works counted on 2026-12-07, planned as 14 windows) used:
+window's start date. This store's backfill of 2026-01-01 to 2026-11-02 ran on
+2026-12-07 and 2026-12-08 in 14 windows and retrieved 283,280 works, matching
+the count made before it started. It was interrupted twice, once by a 6 GB
+memory limit (the index rebuild has since been made leaner) and once by a
+shutdown, and each time it was rerun from the failed window's start. With the
+earlier daily syncs, the store then held 299,913 works covering 2026-01-01 to
+2026-11-25 without a gap. The backfill used:
 
 ```bash
 openalex-sync-application --backfill --from-date 2026-01-01 --to-date 2026-11-02 \
