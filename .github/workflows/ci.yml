@@ -18,20 +18,20 @@ jobs:
         # pyproject.toml declares requires-python >= 3.11.
         python-version: ["3.11", "3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Git LFS objects (about 330 MB) are cached by content, so a run downloads
       # them only when a tracked LFS file changes, not on every push.
       - name: Git LFS cache key
         id: lfs
         run: echo "key=lfs-v1-$(git lfs ls-files --long | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
       - name: Restore Git LFS objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .git/lfs
           key: ${{ steps.lfs.outputs.key }}
       - name: Check out Git LFS files
         run: git lfs pull
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -41,6 +41,8 @@ jobs:
         run: python -m pip check
       - name: Syntax check
         run: python -m compileall -q src dashboard deliverables tests
+      - name: Lint (rules pinned in pyproject.toml)
+        run: python -m ruff check .
       - name: Artifact-handoff CLI contract (no private files)
         run: openalex-restore-local-artifact --help
       - name: Offline tests with published artifacts

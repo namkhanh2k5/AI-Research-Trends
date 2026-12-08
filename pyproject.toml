@@ -28,6 +28,7 @@ analysis = [
 ]
 dev = [
   "pytest>=8,<9",
+  "ruff>=0.8,<1",
   "pandas>=2.2,<3",
   "numpy>=1.26,<3",
   "pyarrow>=15,<22",
@@ -119,3 +120,16 @@ pythonpath = ["src"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+
+[tool.ruff.lint]
+# An explicit rule set, so a newer ruff release cannot change what CI enforces.
+# The code keeps short statements on one line, so the E7 style rules stay off.
+select = ["E4", "E9", "F"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebooks put src/ on sys.path before importing the package.
+"notebooks/*.ipynb" = ["E402"]
+# Run manifests pin the SHA-256 of these sources (code_sha256), so even an
+# unused import stays: editing the file would fail provenance verification.
+"src/ai_research_trends/ml/final_experiments.py" = ["F401"]
+"src/ai_research_trends/ml/integrate_topic_data.py" = ["F401"]
