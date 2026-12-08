@@ -20,7 +20,8 @@ ENTRY_POINTS = (
      "Paste a title and abstract to get three topic suggestions you confirm yourself, and find papers with "
      "similar text."),
     ("views/papers.py", "Paper Explorer", ":material/search:",
-     "Filter the original 12,000 sampled works by keyword, year, topic, type and open-access status."),
+     "Filter the original 12,000 sampled works, or the works synced from OpenAlex since 2026, by keyword, "
+     "topic, type and publication date."),
     ("views/methodology.py", "Methodology & Model Evaluation", ":material/science:",
      "How the data were collected, how the model was trained and evaluated, and the limits of the evidence."),
 )

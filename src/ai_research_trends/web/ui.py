@@ -45,17 +45,19 @@ def research_data():
     return research(str(artifact_paths()[0]))
 
 
-@st.cache_resource(show_spinner="Verifying local model…")
+# One entry each: a quarterly promotion or a new sync changes the path, and the
+# long-running app must not keep every superseded model or index in memory.
+@st.cache_resource(show_spinner="Verifying local model…", max_entries=1)
 def model(model_path: str, web_path: str):
     return load_model(Path(model_path), Path(web_path))
 
 
-@st.cache_resource(show_spinner="Verifying local paper-discovery index…")
+@st.cache_resource(show_spinner="Verifying local paper-discovery index…", max_entries=1)
 def paper_discovery(path: str):
     return load_discovery(Path(path))
 
 
-@st.cache_resource(show_spinner="Loading synced 2026 works…", max_entries=1)
+@st.cache_resource(show_spinner="Loading synced works…", max_entries=1)
 def synced_works(path: str, sha256: str):
     """Keyed by the verified checksum, so a new sync replaces the cached copy."""
     return load_synced_works(Path(path))

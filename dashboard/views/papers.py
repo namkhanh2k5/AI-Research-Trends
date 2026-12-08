@@ -1,4 +1,4 @@
-"""Paper Explorer: the original 12,000 sampled works, or the synced 2026 works."""
+"""Paper Explorer: the original 12,000 sampled works, or the works synced from OpenAlex (2026 onward)."""
 
 from datetime import datetime
 
@@ -9,7 +9,7 @@ from ai_research_trends.web.ui import (caption, header, human_date, md_escape, r
                                        synced_works)
 
 SORTS = {"publication_date_desc": "Newest first", "citations_desc": "Most cited first"}
-SOURCES = {"sample": "Original sample · 2020–2025", "synced": "Synced works · 2026"}
+SOURCES = {"sample": "Original sample · 2020–2025", "synced": "Synced works · 2026 onward"}
 TYPES = [None, "article", "review", "preprint"]
 
 data = research_data()

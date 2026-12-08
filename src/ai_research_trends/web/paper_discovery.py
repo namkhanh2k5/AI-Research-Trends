@@ -321,7 +321,7 @@ class PaperDiscovery:
         if "\x00" in title + abstract or len(title) > 500 or len(abstract) > 20000:
             raise ValueError("Invalid query text")
         if len(title.split()) < 5 or len(title) < 20:
-            raise ValueError("A descriptive title of at least five words is required")
+            raise ValueError("A descriptive title of at least five words and 20 characters is required")
         if abstract and (len(abstract) < 50 or len(abstract.split()) < 8):
             raise ValueError("Abstract must have 50 characters and eight words, or be empty")
         started = time.perf_counter()
