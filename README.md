@@ -21,7 +21,7 @@ searching papers and getting a suggested research topic for your own draft.
   937,493 works +     topics, references)                       SVM, 14 topics)       classify a draft)
   12,000 sampled)                                                                           ▲
                                                                     every 14 days: new 2026 papers synced
-                                                                    every quarter: retrain, swap only if better
+                                                                    every quarter: retrain, swap only if it passes the gates
 ```
 
 Two datasets are kept strictly apart:
@@ -44,9 +44,9 @@ never used as evidence about the population.
 | **RQ2** Citation impact | Citations are very skewed: median 2, mean 11.2, and 37.8% of sampled works had no citations. See the [citation distribution](reports/figures/phase4/rq2_citation_distribution.png). | Same report |
 | **RQ3** Open Access | After adjusting for year, work type and subfield, Gold OA works have higher citation levels than closed works (β = +0.463 on log(1 + citations)), while Bronze and Diamond are lower. These are **associations, not causal effects**. See the [adjusted coefficients](reports/figures/phase4/rq3_adjusted_coefficients.png). | Same report |
 | **RQ4** Collaboration | Institution and country co-affiliation networks within the sample; missing affiliations are reported, not read as "no collaboration". See the [country network](reports/figures/phase4/rq4_country_network.png). | Same report |
-| **RQ5** Reference network | A citation-based paper recommender was tested and **rejected**: past reference lists covered only about 12% of the papers that 2023 works actually cited. | [RQ5 decision](reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md) |
+| **RQ5** Reference network | A citation-based paper recommender was tested and **rejected**: for the median 2023 paper, only about 12% of the works it cited were among the candidates drawn from 2020–2022 reference lists (16.7% pooled over all 2023 citations). | [RQ5 decision](reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md) |
 | **RQ6** Topic labels | OpenAlex topic labels overlap and are noisy, so the classifier only *suggests* one of 14 topics and can answer "no confident match". See [topic support](reports/research/4_rq6_topic_labels/figures/topic_support.png). | [RQ6 report](reports/research/4_rq6_topic_labels/rq6_report.md) |
-| **Classifier** | Macro-F1 0.881 on 2024 development data and 0.870 on a 2025 hold-out evaluated once. It still wrongly accepts about 21% of papers from outside the 14 topics. | [Model report](reports/topic_model/final_report.md) |
+| **Classifier** | Macro-F1 0.881 on 2024 development data and 0.870 on a 2025 hold-out evaluated once. Both are measured only on papers whose OpenAlex topic is one of the 14 (681 and 831 papers, about 36–37% of those eligible). It still wrongly accepts about 21% of papers from outside the 14 topics. | [Model report](reports/topic_model/final_report.md) |
 
 All classifier scores measure agreement with OpenAlex's machine-assigned
 ("silver") labels, not human judgement. No human review was performed.
@@ -104,7 +104,7 @@ git lfs pull --include="models/topic_placement_v2/model.joblib,data/artifacts/we
 python -m venv .venv && source .venv/bin/activate
 python -m pip install -e ".[dev,web,deliverables]"
 cp .env.example .env
-python -m pytest -q -ra -o addopts=''          # offline test suite
+python -m pytest -q -ra -o addopts=''          # offline tests; those needing other LFS files are skipped
 ```
 
 Build the paper-search index once, then start the app:
@@ -116,7 +116,7 @@ streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
 
 Open <http://127.0.0.1:8501>. The app has six pages: **Home**, **Research
-Landscape** (RQ1–RQ4), **Topic Explorer**, **Paper Explorer**, **Classify My
+Landscape** (RQ1–RQ6), **Topic Explorer**, **Paper Explorer**, **Classify My
 Research** and **Methodology & Model Evaluation**. Browsing never calls
 OpenAlex; you need an `OPENALEX_API_KEY` in `.env` only to collect new data.
 
@@ -167,6 +167,7 @@ gives the exact arguments.
 ## Limitations
 
 - Counts are a timestamped OpenAlex snapshot; live OpenAlex numbers drift as it re-indexes.
+- Works are counted as OpenAlex records. A preprint and its later published version are separate records, so 937,493 is a count of records, not of distinct papers, and part of the growth may be extra versions.
 - The sample weights are nominal, because the API's random sampling is not proven uniform.
 - Citation counts depend on paper age and do not measure quality. FWCI is missing for every preprint.
 - Open Access results are observational associations only.

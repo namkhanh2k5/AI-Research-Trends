@@ -107,16 +107,18 @@ deduplicate by canonical Work ID.
 A single OpenAlex sample is capped at 10,000. The 12,000-work plan uses publication-
 year strata and allocates sample sizes proportional to validated primary population
 counts via Hamilton's largest-remainder method. It retains `stratum_N`, `stratum_n`,
-nominal inclusion probability `n/N`, and nominal `sampling_weight=N/n`.
+nominal inclusion probability `n/N`, and nominal `sampling_weight=N/n`. The
+table is the executed plan (`data/metadata/phase2_sampling_plan.json`, population
+total 937,493).
 
 | Year | Population N | Allocated n | Nominal weight N/n |
 |---:|---:|---:|---:|
-| 2020 | 125,483 | 1,606 | 78.1339 |
-| 2021 | 128,891 | 1,650 | 78.1158 |
-| 2022 | 126,183 | 1,615 | 78.1319 |
-| 2023 | 145,709 | 1,865 | 78.1282 |
-| 2024 | 178,696 | 2,288 | 78.1014 |
-| 2025 | 232,487 | 2,976 | 78.1206 |
+| 2020 | 125,506 | 1,607 | 78.0996 |
+| 2021 | 128,893 | 1,650 | 78.1170 |
+| 2022 | 126,189 | 1,615 | 78.1356 |
+| 2023 | 145,735 | 1,865 | 78.1421 |
+| 2024 | 178,694 | 2,287 | 78.1347 |
+| 2025 | 232,476 | 2,976 | 78.1169 |
 
 OpenAlex documents `sample` as random and `seed` as reproducible. A live 20-work,
 two-page probe on 2026-10-19 returned the same IDs and order on immediate repeated
@@ -197,9 +199,9 @@ all-work sensitivity population was 942,825. A six-year proportional sample of
 both JSONL outputs passed `openalex-verify-collection`; the manifest is complete.
 The nominal weights and year allocations come from the refreshed aggregate
 artifact and are documented in
-[`reports/PHASE2_COLLECTION_REPORT.md`](../reports/research/1_data_collection/collection_report.md).
+[the collection report](../reports/research/1_data_collection/collection_report.md).
 These are observations at the recorded retrieval time, not stable OpenAlex totals.
-Raw and derived data remain outside Git and require separate backup.
+Raw and derived data are tracked in Git, with large files in Git LFS; keep a separate backup as well.
 
 ## 8. Counting safeguards
 

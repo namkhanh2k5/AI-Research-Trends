@@ -52,7 +52,10 @@ withdrawn from scope and not performed. The frozen model was evaluated once on
 the 2025 temporal hold-out under a recorded protocol amendment; that result
 measures agreement with silver labels and cannot arbitrate later model changes.
 
-Further limitations: OpenAlex metadata and taxonomy can change; missing
+Further limitations: works are counted as OpenAlex records, so a preprint and
+its later published version count twice (records are deduplicated by Work ID
+only; DOI/title version grouping is applied only to the ML data), and 937,493
+is a count of records, not of distinct papers; OpenAlex metadata and taxonomy can change; missing
 abstracts reduce lexical coverage; missing institutions/countries make network
 edges unknown; citation age and venue selection affect impact comparisons;
 topic scores are not quality or calibrated confidence; paper-discovery cosine
