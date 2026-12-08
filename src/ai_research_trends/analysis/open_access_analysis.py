@@ -93,6 +93,23 @@ def _design(works: pd.DataFrame, *, specification: str) -> tuple[np.ndarray, lis
     return x, names, frame
 
 
+NOT_IN_MODEL = "not in model"
+
+
+def _reference_levels(terms: list[str]) -> dict[str, str]:
+    """Reference level of each covariate, read from the terms the model actually contains."""
+    if "publication_age_years" in terms:
+        year = "age continuous"
+    elif any(term.startswith("year_") for term in terms):
+        year = "2020"
+    else:
+        year = NOT_IN_MODEL
+    return {"reference_oa": "not OA" if "oa_open" in terms else "closed",
+            "reference_year": year,
+            "reference_work_type": "article" if any(t.startswith("type_") for t in terms) else NOT_IN_MODEL,
+            "reference_subfield": "1702" if "subfield_1707" in terms else NOT_IN_MODEL}
+
+
 def oa_models(works: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """Fit four prespecified OLS/HC3 analyses; report every retained denominator."""
     results = []
@@ -111,9 +128,7 @@ def oa_models(works: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataF
                             "count_variance_to_mean": float(frame["cited_by_count"].var(ddof=1) / frame["cited_by_count"].mean()),
                             "abs_residual_vs_fitted_spearman": fit.residual_abs_fitted_spearman,
                             "outcome": "log1p_citations", "covariance": "HC3",
-                            "reference_oa": "closed" if spec != "unadjusted_binary" else "not OA",
-                            "reference_year": "2020" if spec.endswith("_year") else "age continuous or unadjusted",
-                            "reference_work_type": "article", "reference_subfield": "1702"})
+                            **_reference_levels(terms)})
         for index, term in enumerate(terms):
             estimate = float(fit.coefficients[index])
             results.append({"model": spec, "term": term, "n_complete_cases": fit.n,

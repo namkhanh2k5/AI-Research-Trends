@@ -13,12 +13,12 @@
 
 | Artifact | Path | SHA-256 |
 |---|---|---|
-| source_jsonl | `/home/khanh/Projects/AI-Research-Trends/data/interim/openalex_stratified/stratified_20261019T155909Z/works.jsonl` | `b8734cd3da2cba8c2c9ff8a9742d46d62585e55604f18630274f6bb8fbc178af` |
-| source_manifest | `/home/khanh/Projects/AI-Research-Trends/data/raw/openalex_stratified/stratified_20261019T155909Z/manifest.json` | `c6fc71e6eee2fc3131df3cdfe2f300dc719ed3b6196be1be852a45519a08aa6e` |
-| plan | `/home/khanh/Projects/AI-Research-Trends/data/metadata/phase2_sampling_plan.json` | `f18ecdc621e5e697ae0c3cbe277d5729f40592299f6c2af95cabeab96e9a7593` |
-| population | `/home/khanh/Projects/AI-Research-Trends/data/metadata/population_counts_pre_phase2.json` | `e84015be2e14756301130dc982b437097449986ae45c9ece4ed8007bb87e36d3` |
-| phase2_profile | `/home/khanh/Projects/AI-Research-Trends/data/metadata/phase2_profile.json` | `64c67f570000953b3486653ed18cb4c02a035dc94914b690871d69dd8b23f1be` |
-| config | `/home/khanh/Projects/AI-Research-Trends/config/topics.yaml` | `5a97ea16ced3746db9bfd4bf2316af8482be4f7c0efefe78cd6705e5ee32969a` |
+| source_jsonl | `data/interim/openalex_stratified/stratified_20261019T155909Z/works.jsonl` (retired; verified against the byte-identical `data/raw/openalex_stratified/stratified_20261019T155909Z/works.jsonl`) | `b8734cd3da2cba8c2c9ff8a9742d46d62585e55604f18630274f6bb8fbc178af` |
+| source_manifest | `data/raw/openalex_stratified/stratified_20261019T155909Z/manifest.json` | `c6fc71e6eee2fc3131df3cdfe2f300dc719ed3b6196be1be852a45519a08aa6e` |
+| plan | `data/metadata/phase2_sampling_plan.json` | `f18ecdc621e5e697ae0c3cbe277d5729f40592299f6c2af95cabeab96e9a7593` |
+| population | `data/metadata/population_counts_pre_phase2.json` | `e84015be2e14756301130dc982b437097449986ae45c9ece4ed8007bb87e36d3` |
+| phase2_profile | `data/metadata/phase2_profile.json` | `64c67f570000953b3486653ed18cb4c02a035dc94914b690871d69dd8b23f1be` |
+| config | `config/topics.yaml` | `5a97ea16ced3746db9bfd4bf2316af8482be4f7c0efefe78cd6705e5ee32969a` |
 
 ### Sampling allocation (detailed sample, not population estimates)
 

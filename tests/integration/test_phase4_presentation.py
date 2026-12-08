@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 
 from ai_research_trends.analysis.figure_publication import publish_figures
-from ai_research_trends.analysis.report import publish_verified_report, render_report
+from ai_research_trends.analysis.report import publish_verified_report, render_report, render_verified_report
 from ai_research_trends.analysis.validation import verify_run
 
 
@@ -113,6 +113,20 @@ def test_verified_source_and_publication_correspondence(tmp_path: Path, require_
     with pytest.raises(ValueError, match="differs"):
         (tmp_path / "figures" / publication["files"][0]["name"]).write_bytes(b"bad PNG")
         publish_figures(RUN, tmp_path / "figures", tmp_path / "publication.json")
+
+
+@pytest.mark.skipif(not (RUN / "manifest.json").is_file(), reason="local Phase 4 run is Git-ignored")
+def test_run_copy_of_the_report_links_inside_the_run(require_lfs) -> None:
+    # The stored v3 copy predates this and keeps its original bytes; a new run writes these links.
+    require_lfs(PHASE3_TABLES)
+    text = render_verified_report(RUN, location="run")
+    links = [link for link in re.findall(r"\]\(([^)#]+)\)", text) if "://" not in link]
+    figures = [link for link in links if link.endswith(".png")]
+    assert len(figures) == 22 and all(link.startswith("figures/") for link in figures)
+    assert "../../../docs/06_statistical_analysis_plan.md" in links
+    assert all((RUN / link).resolve().is_file() for link in links), [
+        link for link in links if not (RUN / link).resolve().is_file()]
+    assert text.replace("](figures/", "](../../figures/phase4/") == REPORT.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(not (RUN / "manifest.json").is_file(), reason="local Phase 4 run is Git-ignored")

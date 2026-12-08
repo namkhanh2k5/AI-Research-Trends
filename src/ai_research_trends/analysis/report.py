@@ -18,8 +18,21 @@ def _number(value: float, digits: int = 2) -> str:
     return f"{value:,.{digits}f}" if math.isfinite(float(value)) else "not estimable"
 
 
+# Where each copy of the report finds the Phase 4 figures, relative to itself.
+FIGURE_LINK_BASE = {
+    # reports/research/2_rq1-rq4_landscape/analysis_report.md -> reports/figures/phase4/
+    "published": "../../figures/phase4/",
+    # data/analysis/<run>/PHASE4_ANALYSIS_REPORT.md -> the run's own figures/
+    "run": "figures/",
+}
+
+
 def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
-                  population_total: int, processed_hash: str, seed: int) -> str:
+                  population_total: int, processed_hash: str, seed: int,
+                  location: str = "published") -> str:
+    """Render the report for its ``location``: ``published`` or ``run`` (the copy inside the run)."""
+    if location not in FIGURE_LINK_BASE:
+        raise ValueError(f"Unknown report location: {location}")
     growth = t["publication_trends"].sort_values("year")
     native = t["native_topic_trends"]
     emerging = t["emerging_topic_sample_trends"]
@@ -173,21 +186,19 @@ def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
         "", "## 10. Phase 5 readiness", "",
         "The verified work grain, reconstructed text, category provenance, and deterministic output manifests support a later **leakage-aware** TF-IDF baseline or clustering experiment. Split by Work ID before vocabulary fitting; keep native-topic labels distinct from text-rule labels and quantify abstract missingness. No ML model or dashboard was built in Phase 4.", "",
     ]
-    # The published report lives in reports/research/2_rq1-rq4_landscape/; the
-    # figures stay in reports/figures/phase4/ and the plan is docs/06_*.
-    return ("\n".join(lines).replace("(figures/phase4/", "(../../figures/phase4/")
+    # Both copies sit three directories below the repository root, so their docs/
+    # links are the same; the statistical plan is docs/06_*.
+    return ("\n".join(lines).replace("(figures/phase4/", f"({FIGURE_LINK_BASE[location]}")
             .replace("(../docs/PHASE4_STATISTICAL_ANALYSIS_PLAN.md", "(../../../docs/06_statistical_analysis_plan.md")
             .replace("(../docs/", "(../../../docs/"))
 
 
-def publish_verified_report(analysis_dir: Path, output: Path) -> str:
-    """Re-render presentation text from verified results, never rewriting the run."""
+def render_verified_report(analysis_dir: Path, *, location: str = "published") -> str:
+    """Render the report for ``location`` from a verified run's stored results."""
     from ai_research_trends.analysis.validation import verify_run
     from ai_research_trends.preprocessing.validate_tables import file_sha256
 
     verify_run(analysis_dir)
-    if output.resolve().is_relative_to(analysis_dir.resolve()):
-        raise ValueError("Refusing to overwrite a completed Phase 4 analytical run")
     manifest = json.loads((analysis_dir / "manifest.json").read_text(encoding="utf-8"))
     tables = {path.stem: pd.read_csv(path) for path in analysis_dir.glob("*.csv")}
     tables["works"] = pd.read_parquet(resolve_manifest_input(
@@ -200,8 +211,16 @@ def publish_verified_report(analysis_dir: Path, output: Path) -> str:
         processed_hash=file_sha256(resolve_manifest_input(
             manifest["inputs"]["phase3_manifest"]["path"], analysis_dir
         )),
-        seed=manifest["seed"],
+        seed=manifest["seed"], location=location,
     )
+    return content
+
+
+def publish_verified_report(analysis_dir: Path, output: Path) -> str:
+    """Re-render presentation text from verified results, never rewriting the run."""
+    if output.resolve().is_relative_to(analysis_dir.resolve()):
+        raise ValueError("Refusing to overwrite a completed Phase 4 analytical run")
+    content = render_verified_report(analysis_dir)
     output.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary_name = tempfile.mkstemp(prefix=".phase4_report_", dir=output.parent)
     try:

@@ -31,7 +31,8 @@ def citation_tables(works: pd.DataFrame, memberships: pd.DataFrame) -> tuple[pd.
     fwci = [{"group_by": "all_eligible", "group": "article_or_review", "metric": "fwci",
              **numeric_summary(fwci_eligible["fwci"], total=len(works))}]
     for group in ("publication_year", "work_type", "primary_subfield_id"):
-        fwci.extend(grouped_summary(fwci_eligible, group, "fwci").to_dict("records"))
+        # Denominators count every sampled work in the group, as the overall and category rows do.
+        fwci.extend(grouped_summary(fwci_eligible, group, "fwci", population=works).to_dict("records"))
     for (layer, label), subset in category.loc[category["fwci"].notna()].groupby(["analytical_layer", "category"]):
         fwci.append({"group_by": f"category:{layer}", "group": label, "metric": "fwci",
                      **numeric_summary(subset["fwci"], total=len(category.loc[

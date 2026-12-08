@@ -104,10 +104,10 @@ def analyze(
         results["figure_inventory"] = make_figures({**results, "works": works}, stage / "figures")
         checks = validate_analytical_results({**results, "works": works}, plan)
         source_run = phase3["source_run_id"]
-        report = render_report({**results, "works": works}, run_id=source_run,
-                               observed_at=phase3["observation_time_utc"],
-                               population_total=plan["population_total"],
-                               processed_hash=file_sha256(processed_dir / "manifest.json"), seed=seed)
+        report_inputs = dict(run_id=source_run, observed_at=phase3["observation_time_utc"],
+                             population_total=plan["population_total"],
+                             processed_hash=file_sha256(processed_dir / "manifest.json"), seed=seed)
+        report = render_report({**results, "works": works}, **report_inputs, location="run")
         (stage / "PHASE4_ANALYSIS_REPORT.md").write_text(report, encoding="utf-8")
         files: dict[str, dict] = {}
         for name, frame in results.items():
@@ -130,7 +130,7 @@ def analyze(
             **{f"phase3_{name}": processed_dir / f"{name}.parquet" for name in source},
         }
         manifest = {
-            "schema_version": 1, "analysis_version": "phase4-v1",
+            "schema_version": 1, "analysis_version": "phase4-v2",
             "created_at_utc": datetime.now(timezone.utc).isoformat(),
             "status": "complete", "complete": True, "seed": seed,
             "source_run_id": source_run, "population_series": plan["population_query_name"],
@@ -149,7 +149,9 @@ def analyze(
         shutil.copytree(output_dir / "figures", figure_dir)
         report_path.parent.mkdir(parents=True, exist_ok=True)
         temporary_report = report_path.with_suffix(report_path.suffix + ".part")
-        shutil.copy2(output_dir / "PHASE4_ANALYSIS_REPORT.md", temporary_report)
+        # The published copy links to reports/figures/phase4/, not to the run's figures/.
+        temporary_report.write_text(render_report({**results, "works": works}, **report_inputs,
+                                                  location="published"), encoding="utf-8")
         temporary_report.replace(report_path)
     return manifest
 

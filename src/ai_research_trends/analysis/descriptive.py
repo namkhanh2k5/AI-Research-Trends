@@ -23,11 +23,20 @@ def numeric_summary(values: pd.Series, *, total: int | None = None) -> dict[str,
     }
 
 
-def grouped_summary(frame: pd.DataFrame, group: str, value: str) -> pd.DataFrame:
+def grouped_summary(frame: pd.DataFrame, group: str, value: str, *,
+                    population: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Summarize ``value`` per group of ``frame``.
+
+    Each row's denominator is the size of its group in ``population`` (default:
+    ``frame``). Pass the full sample when ``frame`` is an eligible subset, so the
+    denominator still counts the works the restriction excluded.
+    """
+    sizes = {str(label): len(subset) for label, subset in
+             (frame if population is None else population).groupby(group, dropna=False, observed=True)}
     rows = []
     for label, subset in frame.groupby(group, dropna=False, observed=True):
         rows.append({"group_by": group, "group": str(label), "metric": value,
-                     **numeric_summary(subset[value], total=len(subset))})
+                     **numeric_summary(subset[value], total=sizes[str(label)])})
     return pd.DataFrame(rows).sort_values("group", kind="stable").reset_index(drop=True)
 
 

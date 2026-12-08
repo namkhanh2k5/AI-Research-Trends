@@ -9,7 +9,19 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-from ai_research_trends.preprocessing.validate_tables import file_sha256
+from ai_research_trends.artifact_paths import repository_root
+from ai_research_trends.preprocessing.validate_tables import file_sha256, verified_processing_source
+
+_PROJECT_DIRECTORIES = ("data", "config", "docs", "models")
+
+
+def _project_path(path: str | Path, root: Path) -> str:
+    """Repository-relative form of a path, including absolute paths recorded on another machine."""
+    path = Path(path)
+    if path.is_absolute() and path.resolve().is_relative_to(root):
+        return path.resolve().relative_to(root).as_posix()
+    anchors = [i for i, part in enumerate(path.parts) if part in _PROJECT_DIRECTORIES]
+    return Path(*path.parts[anchors[0]:]).as_posix() if anchors else path.as_posix()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,9 +41,10 @@ def render_report(processed_dir: Path, compare_dir: Path | None = None) -> str:
         raise ValueError("Refusing to report an incomplete Phase 3 run")
     if file_sha256(quality_path) != manifest["quality_json_sha256"]:
         raise ValueError("Quality JSON checksum does not match processing manifest")
-    for name, item in manifest["inputs"].items():
-        if file_sha256(Path(item["path"])) != item["sha256"]:
-            raise ValueError(f"{name} input checksum does not match processing manifest")
+    root = repository_root(processed_dir)
+    # Inputs are read from this checkout (manifests may hold another machine's absolute paths).
+    inputs = {name: verified_processing_source(name, item, processed_dir, manifest)
+              for name, item in manifest["inputs"].items()}
     for name, item in manifest["tables"].items():
         if file_sha256(processed_dir / f"{name}.parquet") != item["sha256"]:
             raise ValueError(f"{name} Parquet checksum does not match processing manifest")
@@ -48,7 +61,7 @@ def render_report(processed_dir: Path, compare_dir: Path | None = None) -> str:
     fwci_by_type = Counter(r["work_type"] for r in works if r["fwci"] is None)
     type_counts = Counter(r["work_type"] for r in works)
     years = Counter(r["publication_year"] for r in works)
-    plan = json.loads(Path(manifest["inputs"]["plan"]["path"]).read_text())
+    plan = json.loads(inputs["plan"][0].read_text())
     if sum(years.values()) != manifest["tables"]["works"]["rows"]:
         raise ValueError("Work-year count does not match the manifest")
     if any(r["is_retracted"] for r in works):
@@ -62,7 +75,8 @@ def render_report(processed_dir: Path, compare_dir: Path | None = None) -> str:
         f"- Status: **{manifest['status']}**; processed at {manifest['processed_at_utc']}.",
         f"- Source collection run: `{manifest['source_run_id']}`; observation time: {manifest['observation_time_utc']}.",
         f"- Processing Git HEAD: `{manifest['git_head_at_processing']}`; source-code SHA-256: `{manifest['source_code_sha256']}`.",
-        f"- Output directory: `{processed_dir}`; processing manifest: `{manifest_path}`.",
+        f"- Output directory: `{_project_path(processed_dir.resolve(), root)}`; processing manifest: "
+        f"`{_project_path(manifest_path.resolve(), root)}`.",
         "- Original raw and interim JSONL files were read only; no OpenAlex API request was made.",
         "- Transformations: strict corpus and ID validation; Unicode-preserving whitespace normalization; DOI normalization; abstract reconstruction; relationship deduplication; nullable bibliometric, text and collaboration features; sorted typed Parquet export.",
         "",
@@ -72,7 +86,12 @@ def render_report(processed_dir: Path, compare_dir: Path | None = None) -> str:
         "|---|---|---|",
     ]
     for name, item in manifest["inputs"].items():
-        lines.append(f"| {name} | `{item['path']}` | `{item['sha256']}` |")
+        shown = f"`{_project_path(item['path'], root)}`"
+        path, origin = inputs[name]
+        if origin == "verified_identical_raw_fallback":
+            shown += (f" (retired; verified against the byte-identical "
+                      f"`{_project_path(path, root)}`)")
+        lines.append(f"| {name} | {shown} | `{item['sha256']}` |")
     lines += [
         "",
         "### Sampling allocation (detailed sample, not population estimates)",

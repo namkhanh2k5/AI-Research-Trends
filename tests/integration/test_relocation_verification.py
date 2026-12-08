@@ -84,3 +84,21 @@ def test_retained_source_mismatch_is_not_replaced_by_fallback(tmp_path: Path) ->
     source = {"path": "data/interim/openalex_stratified/run_1/works.jsonl", "sha256": _sha(b"good")}
     with pytest.raises(ProcessedValidationError, match="checksum differs"):
         verified_processing_source("source_jsonl", source, processed, {"inputs": {}})
+
+
+def test_quality_report_lists_checkout_paths_not_another_machines(require_lfs) -> None:
+    from ai_research_trends.preprocessing.quality_report import render_report
+
+    root = Path(__file__).resolve().parents[2]
+    processed = root / "data/processed/openalex_stratified/stratified_20261019T155909Z"
+    raw_jsonl = "data/raw/openalex_stratified/stratified_20261019T155909Z/works.jsonl"
+    require_lfs(processed / "*.parquet", raw_jsonl)
+    text = render_report(processed)
+    assert "/home/" not in text
+    inputs = text.split("### Verified inputs", 1)[1].split("###", 1)[0]
+    rows = {line.split("|")[1].strip(): line for line in inputs.splitlines() if line.startswith("| ")}
+    assert f"(retired; verified against the byte-identical `{raw_jsonl}`)" in rows["source_jsonl"]
+    for name in ("source_manifest", "plan", "population", "phase2_profile", "config"):
+        assert (root / rows[name].split("`")[1]).is_file(), rows[name]
+    published = (root / "reports/research/1_data_collection/data_quality_report.md").read_text(encoding="utf-8")
+    assert inputs in published

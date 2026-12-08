@@ -112,6 +112,12 @@ def test_oa_reference_categories_and_complete_case_accounting() -> None:
     assert diagnostics.count_variance_to_mean.gt(1).all()
     assert diagnostics.set_index("model").loc["articles_reviews_status_year", "complete_cases"] == len(works) * 2 // 3
     assert year.groupby("publication_year").n.sum().eq(len(works) // 6).all()
+    references = diagnostics.set_index("model")[
+        ["reference_oa", "reference_year", "reference_work_type", "reference_subfield"]]
+    assert references.loc["unadjusted_binary"].tolist() == ["not OA", "not in model", "not in model", "not in model"]
+    assert references.loc["adjusted_status_year"].tolist() == ["closed", "2020", "article", "1702"]
+    assert references.loc["articles_reviews_status_year"].tolist() == ["closed", "2020", "article", "1702"]
+    assert references.loc["adjusted_status_age"].tolist() == ["closed", "age continuous", "article", "1702"]
 
 
 def test_regression_result_csv_serialization_retains_terms_and_finite_intervals(tmp_path) -> None:
@@ -134,6 +140,12 @@ def test_fwci_subset_excludes_preprints_and_keeps_category_overlap() -> None:
     citation, fwci, tests = citation_tables(works, members)
     assert fwci.query("group_by == 'all_eligible'").iloc[0]["n"] == len(works) * 2 // 3
     assert not fwci.query("group_by == 'work_type'").group.eq("preprint").any()
+    # Group denominators count every sampled work, including those without FWCI (here the preprints).
+    by_year = fwci.query("group_by == 'publication_year'").set_index("group")
+    assert by_year.n.eq(len(works) // 6 * 2 // 3).all()
+    assert by_year.denominator.eq(len(works) // 6).all()
+    assert fwci.query("group_by == 'primary_subfield_id'").iloc[0][["n", "denominator"]].tolist() == [
+        len(works) * 2 // 3, len(works)]
     assert len(tests) == 1 and citation.query("group_by == 'all' and metric == 'cited_by_count'").iloc[0]["n"] == len(works)
     invalid = works.copy()
     invalid.loc[invalid.work_type.eq("preprint"), "fwci"] = 0.0
