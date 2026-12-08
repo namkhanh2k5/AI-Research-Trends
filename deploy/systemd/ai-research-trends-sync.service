@@ -3,15 +3,19 @@ Description=AI Research Trends: 14-day bounded OpenAlex application sync
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/khanh/Projects/AI-Research-Trends
+WorkingDirectory=%h/Projects/AI-Research-Trends
 ExecStartPre=/usr/bin/timeout 300 /bin/sh -c 'until getent hosts api.openalex.org >/dev/null; do sleep 10; done'
-ExecStart=/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-sync-if-due --interval-days 14 --lookback-days 3 --max-days 31 --max-records 3000 --execute
+# Runs when the latest covered publication date is 14+ days old. Re-observes the
+# last 14 covered days, and 1 January of the current year when the window does
+# not include it (OpenAlex dates year-only works to 1 January all year). 1 January
+# may hold up to 60,000 works; every other day 3,000.
+ExecStart=%h/Projects/AI-Research-Trends/.venv/bin/openalex-sync-if-due --interval-days 14 --lookback-days 14 --max-days 45 --max-records 3000 --execute
 # Runs only after a successful check or sync. Keeps the newest two snapshots,
 # all raw pages and manifests; see docs/10_scheduled_updates.md.
-ExecStartPost=/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-prune-application-sync --keep 2 --execute
+ExecStartPost=%h/Projects/AI-Research-Trends/.venv/bin/openalex-prune-application-sync --keep 2 --execute
 # Exploratory year-to-date counts; skips unless the snapshot is 14+ days old.
 # The leading '-' keeps a failure here from failing the sync job.
-ExecStartPost=-/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-ytd-counts --max-age-days 14 --execute
-StandardOutput=append:/home/khanh/.local/state/ai-research-trends/sync.log
-StandardError=append:/home/khanh/.local/state/ai-research-trends/sync.log
+ExecStartPost=-%h/Projects/AI-Research-Trends/.venv/bin/openalex-ytd-counts --max-age-days 14 --execute
+StandardOutput=append:%h/.local/state/ai-research-trends/sync.log
+StandardError=append:%h/.local/state/ai-research-trends/sync.log
 Nice=10

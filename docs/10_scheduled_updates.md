@@ -11,11 +11,14 @@ frozen bundle remains available as fallback.
 ## 1. Every 14 days: bounded application sync
 
 `openalex-sync-if-due` is intended to run from a **daily calendar timer**. It
-checks the last *successful* sync timestamp and invokes the existing
-`openalex-sync-application` only when at least 14 days have elapsed. A failed
-attempt is retried at the next daily timer firing. The daily check also catches
-up after a sleeping laptop wakes; a fixed weekday cron expression is not a
-reliable 14-day interval. The underlying collector counts each day, groups
+reads the latest covered publication date (`window_end` in the sync
+`state.json`) and invokes the existing `openalex-sync-application` once that
+date is 14 or more days before today (UTC). Because the check follows coverage
+rather than the time of the last successful window, a run that commits some
+windows and then fails is retried at the next daily timer firing, and the
+cadence stays at 14 days even though each run finishes a few minutes after the
+timer fires. The daily check also catches up after a sleeping laptop wakes; a
+fixed weekday cron expression is not a reliable 14-day interval. The underlying collector counts each day, groups
 consecutive days into windows of about 20,000 works and syncs them in date
 order, so a 14-day run usually rebuilds the index once rather than once per
 day. It applies the approved AI/CV subfield/type/non-retraction filter to a
@@ -31,20 +34,34 @@ openalex-sync-if-due --interval-days 14 --execute # requires ignored .env key
 Prerequisites are `OPENALEX_API_KEY` in the ignored `.env`, restored original
 Parquet and web artifacts, a verified original Paper Discovery index, sufficient
 quota and persistent disk. On the first run the default lookback initializes
-only the last three publication dates, **not a complete 2026 backfill**. After
-that, the sync covers every day from the last successful checkpoint up to the
-current date, subject to the 31-day invocation guard and 3,000-work *per-day*
-cap. A long outage or oversized day stops and needs a reviewed manual backfill;
-the scheduler must never skip that date. This publication-date fallback is not
+only the last 14 publication dates, **not a complete 2026 backfill**. After
+that, each run re-observes the last 14 covered days and then covers every day
+up to the current date, subject to the 45-day invocation guard and a
+3,000-work *per-day* cap. With the 14-day cadence, every date is therefore
+observed at least once more about two weeks after it was first collected, which
+picks up works OpenAlex indexes late.
+
+1 January needs special handling. OpenAlex dates works that state only a year
+to 1 January, so that day is very large (46,247 works for 2026-01-01) and keeps
+growing all year. It gets its own cap of 60,000 works
+(`--year-start-max-records`), so the first run of a new year does not stop
+there. Every regular run also re-observes 1 January of the current year when
+its window does not include it (`--no-rescan-year-start` turns this off).
+
+A long outage or a day above its cap stops and needs a reviewed manual
+backfill; the scheduler must never skip that date. Such a run keeps failing
+visibly every day until it is fixed. This publication-date fallback is not
 full OpenAlex change-data capture. See [the detailed sync contract](09_web_application.md#optional-openalex-application-sync).
 
 `config/application.yaml` sets `sync_stale_hours: 360` (15 days) to match this
-schedule, so the app warns only when a sync is actually overdue;
-`AI_TRENDS_SYNC_STALE_HOURS` overrides it for one process. This only changes the
+schedule. The app marks the sync overdue when either the last successful sync
+or the end of the latest covered publication day is older than that, so a sync
+stuck on one day is flagged even if it keeps re-scanning earlier days
+successfully. `AI_TRENDS_SYNC_STALE_HOURS` overrides it for one process. This only changes the
 warning threshold; it does not make the data complete or current between runs.
 Still monitor failed sync jobs.
 
-Each daily-window run stores a full cumulative snapshot and index, so the
+Each committed window stores a full cumulative snapshot and index, so the
 service then runs `openalex-prune-application-sync --keep 2 --execute`. This
 runs only after a successful check or sync, holds the sync lock, and removes
 only the snapshots and indexes of completed runs older than the newest two. It
@@ -61,7 +78,12 @@ labelled 2020–2025 work of the integrated split (2020–2023 train, 2024
 development and 2025 test tables) plus eligible new application works
 **earlier** than the most recently completed calendar quarter. That quarter is an untouched
 temporal holdout. Exact Work ID, DOI and normalized-title overlaps are excluded
-across train/holdout. Both sources use the original ML cohort's nonblank title,
+across train/holdout. As in the integrated split, a training work whose title
+nearly matches a holdout title (similarity ≥ 0.96) is also excluded; this
+catches a preprint and its later journal version, which have different DOIs.
+Application works dated 1 January of the quarter's own year are left out of
+training for every quarter after the first: OpenAlex gives that date to
+year-only works, whose real date may lie inside the holdout quarter. Both sources use the original ML cohort's nonblank title,
 non-boilerplate and minimum 30-word abstract rule. The 2024 and 2025 tables
 already served their one-off evaluation of the frozen model, so later
 candidates learn from them; each candidate is judged only on the recent quarter.
@@ -73,7 +95,9 @@ works in each of the 14 classes. The fit set needs at least 100 new pre-quarter
 training papers. Works with missing or malformed primary-topic IDs are counted
 in the run manifest but excluded from both evaluation halves; they are **not**
 treated as outside-catalogue negatives. The SVM decision-margin rejection threshold is calibrated
-**only** on the calibration half. The evaluation half must then pass all gates:
+**only** on the calibration half. The lower bound of the "needs your
+confirmation" band is the lower quartile of all calibration margins, the same
+rule as the frozen bundle. The evaluation half must then pass all gates:
 closed-set macro-F1 no more than 0.02 below the incumbent, outside false
 acceptance no more than 25% and no more than 5 percentage points above the
 incumbent, selected-topic acceptance at least 50%, and correctly accepted
@@ -99,6 +123,11 @@ immediately. Failures are handled by type:
 - **Data shortfall:** recorded as a skip and not retried. This includes too
   few new training works, a quarter below the support minimums, or a sync store
   whose coverage starts after the quarter start.
+- **Missed quarter:** if the retry window passes with neither a candidate nor a
+  skip record (the machine was off, or the sync never reached the quarter end),
+  the next attempt writes `missed_<start>_<end>.json`, which includes the
+  command to try that quarter by hand with `--as-of`. This record does not
+  block that manual attempt.
 
 Coverage is the contiguous run of completed sync windows that ends at the
 latest covered date; a gap cuts it. The collector never backfills on its own,
@@ -124,6 +153,20 @@ to the frozen model. The previous candidate remains on disk. A verified
 quarterly package or skip record is never overwritten; re-attempting a quarter
 requires deliberately removing it after review.
 
+Two manual commands change only the pointer:
+
+```bash
+openalex-refresh-model --promote candidate_20261001_20261231  # activate a candidate whose gates passed
+openalex-refresh-model --rollback                              # previous candidate, or the frozen model
+```
+
+`--promote` covers a candidate made without `--promote-on-pass` or a promotion
+that was interrupted; it still verifies the bundle and refuses one whose gates
+failed. `--rollback` re-activates the previously active candidate after
+verifying it, or, when there is none, moves `active.json` aside (kept as
+`inactive_<time>.json`) so the website uses the frozen model. A damaged active
+bundle blocks neither command.
+
 These gates cannot prove human semantic correctness, full OpenAlex coverage,
 or improvement for every class. The outside group means works whose OpenAlex
 primary topic is not in the 14-topic catalogue, not expert-confirmed
@@ -131,19 +174,21 @@ out-of-scope examples. Quarterly training can be skipped when there are too
 few new, complete, correctly labelled records; **the schedule is an attempt,
 not a guarantee of a changed model every three months**. A quarter used for
 promotion is development evidence and must not be presented as an untouched
-final test. Monitor the manifest and user-service logs; restore a verified
-older pointer only through a reviewed operation if rollback is needed.
+final test. Monitor the manifest and user-service logs, and use `--rollback`
+if a promoted model misbehaves.
 
 ## 3. Install the Ubuntu user timers (optional)
 
-The checked-in units under `deploy/systemd/` use this project's current
-absolute path. If your clone or `.venv` is elsewhere, edit those paths in a
-copy before installing. Installing timers causes future API calls, so first
-run the dry runs, validate data/index/model artifacts and confirm quota and
-available disk. Units are **not installed or enabled by this repository**.
-This checkout previously used a weekly `ai-research-trends-sync.timer`; the
-new unit has the **same name** and replaces that schedule, rather than
-installing a competing crawler. Inspect the active user unit before copying.
+The checked-in units under `deploy/systemd/` use `%h`, systemd's name for your
+home directory. They assume the clone is at `~/Projects/AI-Research-Trends`
+with its `.venv` inside, and write logs to `~/.local/state/ai-research-trends/`.
+If your clone or `.venv` is elsewhere, edit `WorkingDirectory=` and every
+`ExecStart*=` path in a copy before installing. Installing timers causes future
+API calls, so first run the dry runs, validate data/index/model artifacts and
+confirm quota and available disk. Units are **not installed or enabled by this
+repository**. If an older copy of a unit is already installed, compare it
+before replacing it. After pulling changes to these units, copy them again and
+run `systemctl --user daemon-reload`.
 
 ```bash
 mkdir -p ~/.config/systemd/user ~/.local/state/ai-research-trends

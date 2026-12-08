@@ -2,14 +2,14 @@
 Description=AI Research Trends: local Streamlit research explorer (http://127.0.0.1:8501)
 
 [Service]
-WorkingDirectory=/home/khanh/Projects/AI-Research-Trends
+WorkingDirectory=%h/Projects/AI-Research-Trends
 # Localhost only: public hosting still needs a rights and security review
 # (docs/11_deployment_guide.md). Usage statistics are not sent to Streamlit.
-ExecStart=/home/khanh/Projects/AI-Research-Trends/.venv/bin/streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+ExecStart=%h/Projects/AI-Research-Trends/.venv/bin/streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
 Restart=on-failure
 RestartSec=10
-StandardOutput=append:/home/khanh/.local/state/ai-research-trends/web.log
-StandardError=append:/home/khanh/.local/state/ai-research-trends/web.log
+StandardOutput=append:%h/.local/state/ai-research-trends/web.log
+StandardError=append:%h/.local/state/ai-research-trends/web.log
 
 [Install]
 WantedBy=default.target

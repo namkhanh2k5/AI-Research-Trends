@@ -11,11 +11,17 @@ from ai_research_trends.web import service
 
 def test_web_freshness_and_current_test_disclosure():
     now = datetime(2026, 11, 5, 12, tzinfo=timezone.utc)
-    recent = {"last_success_at_utc": (now - timedelta(hours=12)).isoformat()}
-    old = {"last_success_at_utc": (now - timedelta(hours=72)).isoformat()}
+    recent = {"last_success_at_utc": (now - timedelta(hours=12)).isoformat(), "window_end": "2026-11-04"}
+    old = {"last_success_at_utc": (now - timedelta(hours=72)).isoformat(), "window_end": "2026-11-02"}
     assert service.with_freshness(recent, now=now)["stale"] is False
     assert service.with_freshness(old, now=now)["stale"] is True
     assert service.with_freshness(old, now=now, stale_after_hours=96)["stale"] is False
+    # A recent success that left coverage behind (re-scanned old days, then
+    # failed) is still stale.
+    stuck = {"last_success_at_utc": (now - timedelta(hours=1)).isoformat(), "window_end": "2026-10-20"}
+    stuck_status = service.with_freshness(stuck, now=now, stale_after_hours=360)
+    assert stuck_status["stale"] is True and stuck_status["hours_since_coverage"] == 15 * 24 + 12
+    assert service.with_freshness(stuck, now=now, stale_after_hours=400)["stale"] is False
     notice = service.current_2025_test_notice().lower()
     assert "evaluated once" in notice and "frozen before" in notice
     sources = [*Path("dashboard").rglob("*.py"), Path("src/ai_research_trends/web/ui.py")]
@@ -28,13 +34,14 @@ def test_web_freshness_and_current_test_disclosure():
 def test_sync_status_reads_configurable_freshness(monkeypatch):
     now = datetime.now(timezone.utc)
     monkeypatch.setattr("ai_research_trends.web.sync.read_sync_status",
-                        lambda *_: {"last_success_at_utc": (now - timedelta(hours=3)).isoformat()})
+                        lambda *_: {"last_success_at_utc": (now - timedelta(hours=3)).isoformat(),
+                                    "window_end": str(now.date())})
     monkeypatch.setenv("AI_TRENDS_SYNC_STALE_HOURS", "2")
     assert service.sync_status()["stale"] is True
     monkeypatch.setenv("AI_TRENDS_SYNC_STALE_HOURS", "not-a-number")
     assert service.sync_status()["stale"] is False
     with pytest.raises(ValueError, match="timezone-aware"):
-        service.with_freshness({"last_success_at_utc": "2026-11-05T12:00:00"})
+        service.with_freshness({"last_success_at_utc": "2026-11-05T12:00:00", "window_end": "2026-11-05"})
 
 
 def test_synced_search_filters_sorts_and_pages(tmp_path):

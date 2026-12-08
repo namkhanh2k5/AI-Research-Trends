@@ -9,9 +9,10 @@ import pytest
 
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.paper_discovery import PaperDiscovery, build_index, verify_index
+from ai_research_trends.web import sync as sync_module
 from ai_research_trends.web.sync import (
-    MAX_RECORDS_LIMIT, backfill_windows, daily_windows, normalize_application_work, planned_windows,
-    publication_filter, read_sync_status, sync, sync_daily,
+    MAX_RECORDS_LIMIT, backfill_windows, daily_windows, day_cap, normalize_application_work, planned_windows,
+    publication_filter, read_sync_status, sync, sync_daily, window_cap, year_start_rescan,
 )
 
 
@@ -428,3 +429,91 @@ def test_grouped_sync_stops_alone_at_a_day_above_the_cap(tmp_path, source):
     assert "exceeds max_records" in str(error.value.__cause__)
     assert client.paged == [("2026-01-02", "2026-01-03"), ("2026-01-04", "2026-01-04")]
     assert read_sync_status(tmp_path / "app")["window_end"] == "2026-01-03"
+
+
+def test_year_start_has_its_own_cap_and_is_rescanned_outside_the_window():
+    jan1 = date(2027, 1, 1)
+    assert day_cap(jan1, 3000) == 3000
+    assert day_cap(jan1, 3000, MAX_RECORDS_LIMIT) == MAX_RECORDS_LIMIT
+    assert day_cap(date(2027, 1, 2), 3000, MAX_RECORDS_LIMIT) == 3000
+    assert window_cap(date(2026, 12, 30), date(2026, 12, 31), 3000, MAX_RECORDS_LIMIT) == 6000
+    assert window_cap(date(2026, 12, 31), date(2027, 1, 2), 3000, 10000) == 16000
+    assert window_cap(date(2026, 12, 31), date(2027, 1, 2), 3000, MAX_RECORDS_LIMIT) == MAX_RECORDS_LIMIT
+    assert year_start_rescan(date(2026, 11, 12), date(2026, 12, 9)) == date(2026, 1, 1)
+    assert year_start_rescan(date(2026, 1, 1), date(2026, 1, 20)) is None
+    assert year_start_rescan(date(2026, 12, 22), date(2027, 1, 5)) is None
+    assert year_start_rescan(date(2027, 1, 10), date(2027, 2, 1)) == jan1
+
+
+def test_regular_sync_collects_a_large_1_january_within_its_own_cap(tmp_path, source):
+    original, web, old_index, _ = source
+    client = RangeClient({"2026-01-01": 6, "2026-01-02": 1})
+    options = dict(root=tmp_path / "app", original_works=original, web_dir=web, original_index=old_index,
+                   client=client, per_page=100, max_records=5, window_records=4,
+                   rebuild_index=lambda a, b, c, **kw: build_index(a, b, c, min_df=1, **kw))
+    with pytest.raises(RuntimeError, match="stopped at 2026-01-01;"):
+        sync_daily(start=date(2026, 1, 1), end=date(2026, 1, 2), **options)
+    results = sync_daily(start=date(2026, 1, 1), end=date(2026, 1, 2), year_start_max_records=100, **options)
+    assert client.paged[-2:] == [("2026-01-01", "2026-01-01"), ("2026-01-02", "2026-01-02")]
+    assert [result["window_end"] for result in results] == ["2026-01-01", "2026-01-02"]
+    assert read_sync_status(tmp_path / "app")["application_rows"] == 7
+
+
+class TwoDayPagedClient:
+    def __init__(self, fail_after=None):
+        self.calls, self.fail_after = 0, fail_after
+        rows = [work(201, "Neural translation research on the second day", day="2026-01-02"),
+                work(202, "Attention models for translation on the second day", day="2026-01-02"),
+                work(203, "Neural translation research on the third day", day="2026-01-03")]
+        self.pages = {"*": page(rows[:1], 3, "c1"), "c1": page(rows[1:2], 3, "c2"), "c2": page(rows[2:], 3, None)}
+
+    def request(self, path, params):
+        assert params["filter"] == publication_filter(date(2026, 1, 2), date(2026, 1, 3))
+        self.calls += 1
+        if self.fail_after is not None and self.calls > self.fail_after:
+            raise RuntimeError("temporary API failure")
+        return Response(self.pages[params["cursor"]])
+
+
+def test_resume_uses_the_window_cap_recorded_in_its_manifest(tmp_path, source):
+    original, web, old_index, _ = source
+    options = dict(root=tmp_path / "app", original_works=original, web_dir=web, original_index=old_index,
+                   per_page=1, rebuild_index=lambda a, b, c, **kw: build_index(a, b, c, min_df=1, **kw))
+    cap = window_cap(date(2026, 1, 2), date(2026, 1, 3), 2)
+    assert cap == 4
+    with pytest.raises(RuntimeError, match="temporary API failure"):
+        sync(client=TwoDayPagedClient(fail_after=1), start=date(2026, 1, 2), end=date(2026, 1, 3),
+             max_records=cap, **options)
+    run_dir = next((tmp_path / "app/runs").iterdir())
+    manifest = json.loads((run_dir / "manifest.json").read_text())
+    assert manifest["status"] == "incomplete" and manifest["max_records"] == cap
+    # The CLI passes the per-day --max-records unchanged on --resume.
+    result = sync(client=TwoDayPagedClient(), resume=run_dir.name, max_records=2, **options)
+    assert result["status"] == "complete" and result["retrieved"] == 3
+
+
+def test_cli_rescans_1_january_after_the_regular_windows(tmp_path, monkeypatch, capsys):
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    covered = max(date(2026, 1, 1), today - timedelta(days=14))
+    state = {"window_end": str(covered), "last_success_at_utc": "2026-01-01T00:00:00Z"}
+    result = {"status": "complete", "run_id": "sync_x", "window_end": str(today), "retrieved": 0,
+              "unique_ids": 0, "application_rows": 0, "storage_bytes": 0, "changes": {}}
+    regular, single = [], []
+    monkeypatch.setattr(sync_module, "read_sync_status", lambda *_: state)
+    monkeypatch.setattr("ai_research_trends.env.load_project_env", lambda *_: None)
+    monkeypatch.setattr(sync_module, "OpenAlexClient", lambda: type("C", (), {"api_key": "test"})())
+    monkeypatch.setattr(sync_module, "sync_daily", lambda **kw: regular.append(kw) or [dict(result)])
+    monkeypatch.setattr(sync_module, "sync", lambda **kw: single.append(kw) or dict(result))
+    assert sync_module.main(["--root", str(tmp_path), "--execute", "--rescan-year-start"]) == 0
+    start = regular[0]["start"]
+    assert start == max(date(2026, 1, 1), covered - timedelta(days=13))
+    assert regular[0]["year_start_max_records"] == MAX_RECORDS_LIMIT
+    expected = year_start_rescan(start, today)
+    if expected is None:
+        assert single == []
+    else:
+        assert (single[0]["start"], single[0]["end"]) == (expected, expected)
+        assert single[0]["max_records"] == MAX_RECORDS_LIMIT
+    capsys.readouterr()

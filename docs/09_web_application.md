@@ -1,6 +1,6 @@
 # Local research explorer and paper discovery
 
-The local Streamlit app has six pages: Home, Research Landscape (RQ1–RQ4),
+The local Streamlit app has six pages: Home, Research Landscape (RQ1–RQ6),
 Topic Explorer, Classify My Research, Paper Explorer and Methodology/Model
 Evaluation. Start it with `streamlit run dashboard/app.py --server.address
 127.0.0.1`. It is a research prototype, not a public hosted service.
@@ -40,8 +40,10 @@ browsing nor inference calls OpenAlex.
   statuses are **not calibrated probabilities**. `no_confident_match` means
   possible absence from fourteen chosen topics, not from all AI. A person must
   confirm or manually override. Draft edits invalidate previous suggestions.
+  The draft, the choices and any results are kept for the browser session when
+  you visit another page and come back.
 - Paper Explorer filters and paginates either the original 12,000 sampled works
-  or the verified synced 2026 works (keyword, primary topic, type, publication
+  or the verified synced works from 2026 onward (keyword, primary topic, type, publication
   month). Synced works are not a sample, and their citation counts are very
   young. OpenAlex dates works that state only a year as 1 January, so the month
   filter lists "Dated 1 January" separately (46,247 works for 2026) and
@@ -87,36 +89,45 @@ override the checked defaults in `config/application.yaml`.
 The app needs no `.env` key. For deployment and rights cautions see the
 [deployment guide](11_deployment_guide.md).
 
-`AI_TRENDS_APPLICATION_SYNC_ROOT` can point the app to a nondefault sync
-store created with the same `openalex-sync-application --root` value. Set it
-for both the scheduler and the web process when changing storage location.
+`AI_TRENDS_APPLICATION_SYNC_ROOT` points the web app to a nondefault sync
+store. Only the web process reads it: give the scheduled commands the same
+location explicitly, with `--root` for `openalex-sync-application`,
+`openalex-sync-if-due` and `openalex-prune-application-sync`, and `--sync-root`
+for `openalex-refresh-model` (edit the systemd units accordingly).
 
 ## Optional OpenAlex application sync
 
 The application has a separate, mutable `data/application/openalex_sync/`
 store. It does not alter the original 2020–2025 sample, population aggregates,
-Phase 3/4 outputs, evaluation splits, or the frozen SVM. Paper Explorer and
-research charts remain original-sample / original-snapshot views; only
-similarity-based Paper Discovery can include recent synced papers. The sidebar
+Phase 3/4 outputs, evaluation splits, or the frozen SVM. Research charts
+remain original-sample / original-snapshot views. Synced papers appear only in
+Paper Explorer's separate "Synced works" source and in similarity-based Paper
+Discovery, never mixed into the research sample. The sidebar
 and discovery page show the last successful sync time, latest covered
 publication date, cumulative application-paper count, eligible indexed
 application-paper count, and whether the active index includes synchronized
 data. These are local application counts, not complete OpenAlex population
-counts. If the sync is older than `sync_stale_hours` in `config/application.yaml`
+counts. If the last successful sync, or the end of the latest covered
+publication day, is older than `sync_stale_hours` in `config/application.yaml`
 (360 hours, matching the 14-day schedule; 48 if the key is absent), the app warns
-that it may be stale. `AI_TRENDS_SYNC_STALE_HOURS` (1–8760) overrides it for one process.
+that the sync is overdue. `AI_TRENDS_SYNC_STALE_HOURS` (1–8760) overrides it for one process.
 If no valid sync exists, discovery falls back to the original index.
 
 The fallback queries OpenAlex works with publication dates in a bounded 2026+
 window, the same approved primary AI/CV subfields (1702/1707), article/review/
-preprint types, and explicit non-retracted status. It starts three days before
-the last covered date and caps every day at 3,000 works. With `--execute` it
+preprint types, and explicit non-retracted status. It re-observes the last 14
+covered days (`--lookback-days`, so it starts 13 days before the last covered
+date) and caps every day at 3,000 works, except 1 January, which has its own
+cap of 60,000 (`--year-start-max-records`) because OpenAlex dates year-only
+works to that day. With `--execute` it
 first counts each day (one request per day), then groups consecutive days into
 windows of about `--window-records` works (default 20,000), so the full index is
 rebuilt once per window rather than once per day. A day above the cap runs as a
 window of its own and fails there. A failed window stops before any later date
-is processed; no incomplete window is published. At most 31 days are processed
-per invocation by default. Use
+is processed; no incomplete window is published. At most 45 days are processed
+per invocation by default. With `--rescan-year-start` (which the scheduler
+passes), a regular run also re-observes 1 January of the current year when its
+window does not include it, because works with only a year keep arriving there. Use
 explicit `--from-date` and `--to-date` for a bounded manual
 backfill. The 2020–2025 research corpus definition is not changed.
 
@@ -135,9 +146,9 @@ the original index, and set `OPENALEX_API_KEY` in ignored `.env`. No API key is
 needed for web browsing. Run from the repository root:
 
 ```bash
-openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31
-openalex-sync-application --lookback-days 3 --max-records 3000 --max-days 31 --execute
-openalex-sync-application --resume sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --max-records 3000 --execute
+openalex-sync-application --lookback-days 14 --max-records 3000 --max-days 45
+openalex-sync-application --lookback-days 14 --max-records 3000 --max-days 45 --execute
+openalex-sync-application --resume sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --execute
 ```
 
 The default command previews the days and filter to be synced. `--execute` uses the
@@ -156,19 +167,23 @@ and resume or start a new run after a membership mismatch. Do not edit a
 completed run. A lock prevents concurrent local sync jobs.
 
 For an API failure, inspect the incomplete run manifest and resume that run
-with the **same** page size and cap, or retry the failed day as a fresh run if
-its checkpoint no longer matches the live API. Do not combine mismatched
+with the **same** page size, or retry the failed window as a fresh run if its
+checkpoint no longer matches the live API. A multi-day window's cap is the sum
+of its days' caps; the manifest records it (`max_records`) and `--resume` reuses
+it unless a larger `--max-records` is given. Do not combine mismatched
 pages. If a newer successful run already covers the same or a later day, the
 older incomplete run is **superseded** and cannot be resumed; its raw evidence
 is preserved. A lookback re-scan may publish refreshed application metadata
 and a new index, but never moves the latest covered publication date backward.
-An oversized *multi-day* backlog is automatically split into daily
-windows; an oversized **single day** cannot be split by this policy. Stop,
-inspect its `expected_count`/`last_error`, and increase `--max-records` only
-if the complete day fits the supported 60,000-record cap and available API
-quota. OpenAlex dates year-only works to 1 January, so that day can be very
-large (46,247 works for 2026-01-01). Otherwise leave the date incomplete and arrange a separately reviewed
-collection method; do not advance the checkpoint to a later date. For a
+A multi-day range is grouped into windows from live per-day counts, and a day
+above its cap gets a window of its own and stops there; an oversized **single
+day** cannot be split by this policy. 1 January is the expected large day
+(46,247 works for 2026-01-01) and is covered by its own 60,000 cap. For any
+other oversized day, stop, inspect its `expected_count`/`last_error`, and
+increase `--max-records` only if the complete day fits the supported
+60,000-record cap and available API quota. Otherwise leave the date incomplete
+and arrange a separately reviewed collection method; do not advance the
+checkpoint to a later date. For a
 backlog exceeding `--max-days`, invoke consecutive explicit date chunks in
 chronological order. A manually chosen range that starts after the next
 unprocessed date is rejected instead of silently creating a gap. A complete
@@ -218,10 +233,11 @@ each successful run, and attempt a gated model refresh once per quarter.
 recommended on a laptop, because it skips a run silently when the machine is off
 or asleep. A user timer runs only while the user's systemd instance is running,
 that is, while the user is logged in, unless `loginctl enable-linger` is set. A
-failed run leaves an incomplete manifest; the next scheduled run starts a fresh
-run from the last successful checkpoint, so one missed or failed run self-heals.
-After about four weeks without a successful run, the range exceeds
-`--max-days 31` and the job stops; process the backlog with explicit
+failed run leaves an incomplete manifest; because the schedule follows the
+latest covered date, the next daily firing starts a fresh run from the last
+successful checkpoint, so one missed or failed run self-heals. Once coverage is
+more than 31 days behind, the range (with the 14-day lookback) exceeds
+`--max-days 45` and the job stops; process the backlog with explicit
 `--from-date`/`--to-date` chunks as described above.
 
 Run manually first, check `data/application/openalex_sync/state.json` and the

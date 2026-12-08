@@ -37,6 +37,8 @@ MIN_DATE = date(2026, 1, 1)
 # OpenAlex dates year-only works to 1 January, so that one day can hold tens of
 # thousands of works; cursor paging has no 10,000-result ceiling.
 MAX_RECORDS_LIMIT = 60000
+# A regular sync re-observes every date at least once more 14 days later.
+DEFAULT_LOOKBACK_DAYS = 14
 RUN_ID = re.compile(r"sync_[0-9]{8}T[0-9]{6}Z_[0-9a-f]{8}\Z")
 APP_COLUMNS = ("work_id", "title", "abstract", "publication_date", "publication_year",
                "work_type", "doi", "primary_topic_id", "cited_by_count",
@@ -189,15 +191,30 @@ def daily_windows(start: date, end: date, *, max_days: int = 31) -> list[date]:
     return [start + timedelta(days=offset) for offset in range(days)]
 
 
+def day_cap(day: date, max_records: int, year_start_max_records: int | None = None) -> int:
+    """Per-day record cap; 1 January, where year-only works land, may have its own."""
+    if year_start_max_records is not None and (day.month, day.day) == (1, 1):
+        return min(MAX_RECORDS_LIMIT, max(max_records, year_start_max_records))
+    return max_records
+
+
+def window_cap(first: date, last: date, max_records: int, year_start_max_records: int | None = None) -> int:
+    """A multi-day window's cap: the sum of its days' caps, within the supported limit."""
+    days = (last - first).days + 1
+    return min(MAX_RECORDS_LIMIT, sum(day_cap(first + timedelta(days=offset), max_records, year_start_max_records)
+                                      for offset in range(days)))
+
+
 def sync_daily(*, start: date, end: date, max_days: int = 31, window_records: int | None = None,
-               **kwargs: Any) -> list[dict[str, Any]]:
+               year_start_max_records: int | None = None, **kwargs: Any) -> list[dict[str, Any]]:
     """Commit one window at a time in date order; stop at the first incomplete one.
 
     Without ``window_records`` every day is its own window. With it, live per-day
     counts group consecutive days into windows of about that many works, so the
     full index is rebuilt once per window instead of once per day. Either way
-    ``max_records`` caps each day: a day above it runs as a window of its own,
-    fails there, and no later date is processed.
+    ``max_records`` caps each day (``year_start_max_records``, if given, caps
+    1 January instead): a day above its cap runs as a window of its own, fails
+    there, and no later date is processed.
     """
     days = daily_windows(start, end, max_days=max_days)
     if window_records is None:
@@ -208,7 +225,7 @@ def sync_daily(*, start: date, end: date, max_days: int = 31, window_records: in
     completed: list[dict[str, Any]] = []
     for first, last in windows:
         span = str(first) if first == last else f"{first}..{last}"
-        cap = min(MAX_RECORDS_LIMIT, kwargs["max_records"] * ((last - first).days + 1))
+        cap = window_cap(first, last, kwargs["max_records"], year_start_max_records)
         try:
             completed.append(sync(start=first, end=last, **{**kwargs, "max_records": cap}))
         except Exception as exc:
@@ -328,7 +345,7 @@ def _quarantine_orphans(run_dir: Path, known: set[str]) -> None:
 
 def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Path,
          client: OpenAlexClient, start: date | None = None, end: date | None = None,
-         lookback_days: int = 3, per_page: int = 100, max_records: int = 3000,
+         lookback_days: int = DEFAULT_LOOKBACK_DAYS, per_page: int = 100, max_records: int = 3000,
          resume: str | None = None, rebuild_index=build_index) -> dict[str, Any]:
     """Collect, verify and publish one bounded window; commit state only last."""
     if not 1 <= per_page <= 100 or not 1 <= max_records <= MAX_RECORDS_LIMIT or not 1 <= lookback_days <= 365:
@@ -353,6 +370,13 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                 raise ValueError("Incomplete run was superseded by a completed sync; preserve its raw evidence")
             if manifest["filter"] != publication_filter(start, end) or manifest["per_page"] != per_page:
                 raise ValueError("Resume parameters disagree with checkpoint")
+            # A regular sync gives a multi-day window the sum of its days' caps;
+            # resume with that recorded cap unless a larger one is given.
+            recorded = manifest.get("max_records")
+            if recorded is not None:
+                if not isinstance(recorded, int) or isinstance(recorded, bool) or not 1 <= recorded <= MAX_RECORDS_LIMIT:
+                    raise ValueError("Checkpoint has an invalid record cap")
+                max_records = max(max_records, recorded)
             for checkpoint in manifest.get("pages", []):
                 if not re.fullmatch(r"page_[0-9]{4}\.json", checkpoint.get("file", "")):
                     raise ValueError("Unsafe checkpoint page filename")
@@ -365,6 +389,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             manifest = {"status": "incomplete", "run_id": run_id, "created_at_utc": utc_now(),
                         "window_start": start.isoformat(), "window_end": end.isoformat(),
                         "filter": publication_filter(start, end), "per_page": per_page,
+                        "max_records": max_records,
                         "mode": "publication_date_bounded_fallback_not_cdc", "pages": [],
                         "source": "OpenAlex works cursor API"}
             _atomic_json(manifest_path, manifest)
@@ -485,6 +510,16 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             raise
 
 
+def year_start_rescan(start: date, end: date) -> date | None:
+    """1 January of ``end``'s year when a regular window starting at ``start`` misses it.
+
+    OpenAlex keeps dating newly indexed year-only works to 1 January all year,
+    so a lookback alone would observe that day only in early January.
+    """
+    first = date(end.year, 1, 1)
+    return first if MIN_DATE <= first < start else None
+
+
 def read_sync_status(root: Path = DEFAULT_ROOT) -> dict[str, Any] | None:
     state_path = root / "state.json"
     if not state_path.is_file():
@@ -546,10 +581,18 @@ def main(argv: list[str] | None = None) -> int:
                         help="Local ignored credential file; never copied into sync outputs")
     parser.add_argument("--from-date", type=date.fromisoformat)
     parser.add_argument("--to-date", type=date.fromisoformat)
-    parser.add_argument("--lookback-days", type=int, default=3)
+    parser.add_argument("--lookback-days", type=int, default=DEFAULT_LOOKBACK_DAYS,
+                        help="Days before the last covered date that a regular sync re-observes")
     parser.add_argument("--per-page", type=int, default=100)
-    parser.add_argument("--max-records", type=int, default=3000)
-    parser.add_argument("--max-days", type=int, default=31,
+    parser.add_argument("--max-records", type=int, default=3000,
+                        help="Record cap per publication day (a multi-day window gets the sum)")
+    parser.add_argument("--year-start-max-records", type=int, default=MAX_RECORDS_LIMIT,
+                        help="Record cap for 1 January in a regular sync, where OpenAlex dates "
+                             "year-only works")
+    parser.add_argument("--rescan-year-start", action="store_true",
+                        help="After a regular sync, re-observe 1 January of the current year "
+                             "if the window does not include it")
+    parser.add_argument("--max-days", type=int, default=45,
                         help="Maximum number of consecutive daily windows per invocation")
     parser.add_argument("--backfill", action="store_true",
                         help="Collect an explicit earlier --from-date/--to-date range in multi-day windows "
@@ -562,15 +605,21 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.window_records < 1:
         parser.error("--window-records must be positive")
+    if not 1 <= args.year_start_max_records <= MAX_RECORDS_LIMIT:
+        parser.error(f"--year-start-max-records must be between 1 and {MAX_RECORDS_LIMIT}")
     state = read_sync_status(args.root)
     if args.resume:
         manifest = _read_json(_safe_run(args.root, args.resume) / "manifest.json")
         start, end = date.fromisoformat(manifest["window_start"]), date.fromisoformat(manifest["window_end"])
     else:
         start, end = _window(state, args.from_date, args.to_date, args.lookback_days)
+    rescan = (year_start_rescan(start, end)
+              if args.rescan_year_start and not args.resume and not args.backfill else None)
     preview = {"mode": "publication_date_bounded_fallback_not_cdc", "from_date": str(start),
                "to_date": str(end), "filter": publication_filter(start, end),
                "root": str(args.root), "max_records_per_day": args.max_records,
+               "max_records_year_start": args.year_start_max_records,
+               "year_start_rescan": str(rescan) if rescan else None,
                "execute": args.execute}
     client = None
     if args.backfill or args.execute:
@@ -612,7 +661,17 @@ def main(argv: list[str] | None = None) -> int:
                               "application_rows": results[-1]["application_rows"]}), flush=True)
     else:
         results = sync_daily(start=start, end=end, max_days=args.max_days,
-                             window_records=args.window_records, **options)
+                             window_records=args.window_records,
+                             year_start_max_records=args.year_start_max_records, **options)
+        if rescan:
+            # Coverage has already advanced; a failure here is reported but
+            # never moves the covered publication date backwards.
+            try:
+                results.append(sync(start=rescan, end=rescan, **{
+                    **options, "max_records": day_cap(rescan, args.max_records, args.year_start_max_records)}))
+            except Exception as exc:
+                raise RuntimeError(f"Re-observing {rescan} failed after the regular windows were committed; "
+                                   f"retry with --from-date {rescan} --to-date {rescan}") from exc
     print(json.dumps([{"status": result["status"], "run_id": result["run_id"],
                        "window_end": result["window_end"], "retrieved": result["retrieved"],
                        "unique_ids": result["unique_ids"], "application_rows": result["application_rows"],

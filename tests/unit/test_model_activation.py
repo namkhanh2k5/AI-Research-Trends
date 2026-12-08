@@ -9,9 +9,9 @@ import pandas as pd
 import pytest
 import joblib
 
-from ai_research_trends.ml.model_activation import active_model, promote, verify_candidate
+from ai_research_trends.ml.model_activation import active_model, promote, rollback, verify_candidate
 from ai_research_trends.ml.quarterly_refresh import evaluate_promotion, split_recent_holdout
-from ai_research_trends.ml.quarterly_refresh import _source_rows, run
+from ai_research_trends.ml.quarterly_refresh import DEFAULT_OUTPUT, _source_rows, main as refresh_main, run
 from ai_research_trends.ml.topic_final_validation import make_pipeline
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.service import artifact_paths, model_activation_status
@@ -345,3 +345,84 @@ def test_next_quarter_is_gated_against_active_model_and_frozen_anchor(tmp_path, 
     assert not second["promotion_gate_passed"] and not second["deployed"]
     assert active_model(output, web) == Path(first["output_dir"])
     assert (output / "candidate_20270101_20270331").is_dir()
+
+
+def test_confirmation_band_uses_all_calibration_margins_like_the_frozen_bundle():
+    """Most in-catalogue margins clear the threshold; the band must not collapse."""
+    classes = ["A", "B"]
+    cal = pd.DataFrame({"text": [f"cal-{i}" for i in range(40)],
+                        "primary_topic_id": ["A"] * 10 + ["B"] * 10 + ["OTHER"] * 20})
+    eva = cal.assign(text=[f"eval-{i}" for i in range(40)])
+    class Model:
+        def decision_function(self, texts):
+            # In-catalogue margins 0.9..1.85 all clear the outside 80th percentile (0.55).
+            return np.array([[0.9 + 0.05 * int(t.rsplit("-", 1)[1]), -5.0] if int(t.rsplit("-", 1)[1]) < 20
+                             else [-1.0 + 0.08 * (int(t.rsplit("-", 1)[1]) - 20), -5.0] for t in texts])
+        def predict(self, texts):
+            return np.array(["A"] * len(texts))
+    _, threshold, floor = evaluate_promotion(Model(), Model(), cal, eva, classes, 0.5)
+    margins = Model().decision_function(cal.text.tolist()).max(axis=1)
+    assert floor == pytest.approx(np.quantile(margins, 0.25))
+    # The earlier rule (lower quartile of in-catalogue margins only) gave a band of width ~0.
+    in_catalogue = margins[:20]
+    assert np.quantile(in_catalogue, 0.25) > threshold
+    assert threshold - floor > 0.3
+
+
+def test_promotion_replaces_a_damaged_active_model_and_rollback_restores(tmp_path):
+    root, web = tmp_path / "models", tmp_path / "web"
+    first = bundle(root, web)
+    second = bundle(root, web, name="candidate_20270101_20270331")
+    promote(root, first, web)
+    state = promote(root, second, web)
+    assert state["previous_directory"] == first.name
+    (second / "model.joblib").write_bytes(b"damaged after promotion")
+    with pytest.raises(ValueError, match="checksum"):
+        active_model(root, web)
+    restored = rollback(root, web)
+    assert restored["directory"] == first.name and restored["previous_directory"] == second.name
+    assert "checksum" in restored["previous_invalid_reason"]
+    assert active_model(root, web) == first
+    # With no earlier candidate, rollback returns to the frozen model and keeps the pointer.
+    (root / "active.json").write_text(json.dumps({**json.loads((root / "active.json").read_text()),
+                                                  "previous_directory": None}))
+    result = rollback(root, web)
+    assert result["directory"] is None and active_model(root, web) is None
+    assert (root / result["retired_pointer"]).exists()
+    with pytest.raises(ValueError, match="already in use"):
+        rollback(root, web)
+
+
+def test_cli_promotes_an_existing_candidate_and_rolls_back(tmp_path, capsys):
+    root, web = tmp_path / "models", tmp_path / "web"
+    candidate = bundle(root, web)
+    assert refresh_main(["--output-root", str(root), "--web-dir", str(web), "--promote", candidate.name]) == 0
+    assert active_model(root, web) == candidate
+    assert refresh_main(["--output-root", str(root), "--web-dir", str(web), "--rollback"]) == 0
+    assert active_model(root, web) is None
+    with pytest.raises(SystemExit):
+        refresh_main(["--output-root", str(root), "--web-dir", str(web), "--promote", "../x"])
+    with pytest.raises(SystemExit):
+        refresh_main(["--output-root", str(root), "--promote", candidate.name, "--execute"])
+    capsys.readouterr()
+
+
+def test_active_model_location_does_not_depend_on_the_launch_folder():
+    assert DEFAULT_OUTPUT.is_absolute()
+    assert DEFAULT_OUTPUT == Path(__file__).resolve().parents[2] / "data/application/model_refresh"
+
+
+def test_a_quarter_without_any_attempt_is_recorded_as_missed(tmp_path, monkeypatch):
+    sync, integrated, base, output, web, state = _quarterly_fixture(tmp_path, monkeypatch)
+    state["window_end"] = "2027-03-31"
+    calls = []
+    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.evaluate_promotion", _fake_gate(calls))
+    preview = run(sync, integrated, base, output, date(2027, 4, 15))
+    assert preview["missed_quarters"] == ["2026-10-01..2026-12-31"] and not output.exists()
+    result = run(sync, integrated, base, output, date(2027, 4, 15), execute=True)
+    assert result["missed_quarters"] == ["2026-10-01..2026-12-31"]
+    record = json.loads((output / "missed_20261001_20261231.json").read_text())
+    assert record["status"] == "missed" and "--as-of 2027-01-15" in record["retry"]
+    # The record does not block a manual attempt at the missed quarter.
+    late = run(sync, integrated, base, output, date(2027, 1, 15), execute=True)
+    assert late["status"] == "complete"

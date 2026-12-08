@@ -68,18 +68,46 @@ def active_model(root: Path, web_dir: Path | None = None) -> Path | None:
     return directory
 
 
+def _pointer_directory(root: Path) -> str | None:
+    """The candidate name recorded in ``active.json``, without verifying the bundle."""
+    try:
+        name = json.loads((root / "active.json").read_text()).get("directory")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return name if isinstance(name, str) and name.startswith("candidate_") and Path(name).name == name else None
+
+
+def _fsync_directory(root: Path) -> None:
+    directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
-    """Verify first; atomically publish a pointer only after all gates pass."""
+    """Verify first; atomically publish a pointer only after all gates pass.
+
+    A damaged current bundle does not block replacing it: that is exactly
+    when a verified candidate (or a rollback) is needed.
+    """
     root = root.resolve()
     candidate = candidate.resolve()
     if candidate.parent != root or not candidate.name.startswith("candidate_"):
         raise ValueError("Candidate must be an immutable direct child of model root")
     verify_candidate(candidate, web_dir)
-    previous = active_model(root, web_dir)
+    previous_problem = None
+    try:
+        previous = active_model(root, web_dir)
+        previous_name = previous.name if previous else None
+    except (ValueError, KeyError, OSError, TypeError) as exc:
+        previous_name, previous_problem = _pointer_directory(root), str(exc)
     state = {"directory": candidate.name,
              "manifest_sha256": file_sha256(candidate / "manifest.json"),
-             "previous_directory": previous.name if previous else None,
+             "previous_directory": previous_name,
              "promoted_at_utc": datetime.now(timezone.utc).isoformat()}
+    if previous_problem:
+        state["previous_invalid_reason"] = previous_problem
     root.mkdir(parents=True, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".active_", suffix=".tmp", dir=root)
     try:
@@ -89,14 +117,37 @@ def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, root / "active.json")
-        directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory_fd)
-        finally:
-            os.close(directory_fd)
+        _fsync_directory(root)
     finally:
         Path(temporary).unlink(missing_ok=True)
     return state
+
+
+def rollback(root: Path, web_dir: Path) -> dict:
+    """Re-activate the previously active candidate, or the frozen model if there is none.
+
+    The previous candidate is verified before the pointer moves. Without one,
+    the pointer is moved aside (kept for the record) and the app serves the
+    frozen bundle.
+    """
+    root = root.resolve()
+    pointer = root / "active.json"
+    if not pointer.exists():
+        raise ValueError("No active quarterly model to roll back; the frozen model is already in use")
+    try:
+        previous = json.loads(pointer.read_text()).get("previous_directory")
+    except (OSError, ValueError, AttributeError):
+        previous = None
+    if isinstance(previous, str) and previous:
+        if not previous.startswith("candidate_") or Path(previous).name != previous:
+            raise ValueError("Unsafe previous model pointer")
+        state = promote(root, root / previous, web_dir)
+        return {**state, "rolled_back": True}
+    retired = root / f"inactive_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+    os.replace(pointer, retired)
+    _fsync_directory(root)
+    return {"directory": None, "rolled_back": True, "active": "frozen original model",
+            "retired_pointer": retired.name}
 
 
 class RefreshedTopicPlacementService(TopicPlacementService):

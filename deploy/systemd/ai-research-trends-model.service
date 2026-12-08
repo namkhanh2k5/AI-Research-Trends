@@ -4,8 +4,8 @@ After=ai-research-trends-sync.service
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/khanh/Projects/AI-Research-Trends
-ExecStart=/home/khanh/Projects/AI-Research-Trends/.venv/bin/openalex-refresh-model --execute --promote-on-pass
-StandardOutput=append:/home/khanh/.local/state/ai-research-trends/model.log
-StandardError=append:/home/khanh/.local/state/ai-research-trends/model.log
+WorkingDirectory=%h/Projects/AI-Research-Trends
+ExecStart=%h/Projects/AI-Research-Trends/.venv/bin/openalex-refresh-model --execute --promote-on-pass
+StandardOutput=append:%h/.local/state/ai-research-trends/model.log
+StandardError=append:%h/.local/state/ai-research-trends/model.log
 Nice=10

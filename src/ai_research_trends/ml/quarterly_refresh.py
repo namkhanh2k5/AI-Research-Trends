@@ -24,17 +24,23 @@ import pandas as pd
 from sklearn.metrics import f1_score
 
 from ai_research_trends.ml.final_experiments import INTEGRATED
-from ai_research_trends.ml.model_activation import active_model, promote, verify_candidate
-from ai_research_trends.ml.integrate_topic_data import quality_status
+from ai_research_trends.ml.model_activation import active_model, promote, rollback, verify_candidate
+from ai_research_trends.ml.integrate_topic_data import near_cross_period_risks, quality_status
 from ai_research_trends.ml.topic_final_validation import make_pipeline
 from ai_research_trends.ml.topic_pilot import clean_text, title_key
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.sync import DEFAULT_ROOT, read_sync_status
 
-BASE_MODEL = Path("models/topic_placement_v2")
+_REPOSITORY = Path(__file__).resolve().parents[3]
+# Absolute, so the web app finds the active model whatever folder it starts from.
+BASE_MODEL = _REPOSITORY / "models/topic_placement_v2"
+DEFAULT_WEB_DIR = _REPOSITORY / "data/analysis/finalization_p2_web_data_20261101_v3"
 # Labelled historical splits that a refresh candidate trains on (all of 2020–2025).
 HISTORICAL_SPLITS = ("train.parquet", "validation_2024.parquet", "test_2025_sealed.parquet")
-DEFAULT_OUTPUT = Path("data/application/model_refresh")
+DEFAULT_OUTPUT = _REPOSITORY / "data/application/model_refresh"
+# The first quarter the scheduled refresh attempts (on 2027-01-15); earlier
+# quarters are never reported as missed.
+FIRST_QUARTER_START = date(2026, 10, 1)
 
 
 class RefreshSkipped(ValueError):
@@ -80,6 +86,23 @@ def _quarter_name(start: date, end: date) -> str:
 
 def _skip_record(output_root: Path, start: date, end: date) -> Path:
     return output_root / f"skipped_{start:%Y%m%d}_{end:%Y%m%d}.json"
+
+
+def _missed_record(output_root: Path, start: date, end: date) -> Path:
+    return output_root / f"missed_{start:%Y%m%d}_{end:%Y%m%d}.json"
+
+
+def missed_quarters(output_root: Path, before: date) -> list[tuple[date, date]]:
+    """Quarters from ``FIRST_QUARTER_START`` up to ``before`` with no candidate or skip record."""
+    missed = []
+    start = FIRST_QUARTER_START
+    while start < before:
+        end = (date(start.year + (start.month + 2) // 12, (start.month + 2) % 12 + 1, 1)
+               - timedelta(days=1))
+        if not (output_root / _quarter_name(start, end)).exists() and not _skip_record(output_root, start, end).exists():
+            missed.append((start, end))
+        start = end + timedelta(days=1)
+    return missed
 
 
 def _write_json_atomic(path: Path, payload: dict) -> None:
@@ -133,8 +156,35 @@ def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
                            combined.publication_date.ge(quarter_start)].copy()
     if set(fit.work_id) & set(holdout.work_id):
         raise ValueError("Train/holdout Work ID overlap")
+    # OpenAlex dates year-only works to 1 January; one of this year's may have
+    # appeared inside the evaluation quarter, so it is not pre-quarter training.
+    year_start = date(quarter_start.year, 1, 1)
+    undated = (fit.source.eq("application_2026_plus") & fit.publication_date.eq(year_start)
+               if quarter_start > year_start else pd.Series(False, index=fit.index))
+    fit = fit.loc[~undated]
+    # A preprint and its later journal version often differ in DOI and slightly
+    # in title. As in the integrated split, the training-side record of a
+    # high-similarity cross-split title pair is excluded.
+    near = _near_duplicate_fit_ids(fit, holdout)
+    fit = fit.loc[~fit.work_id.isin(near)].copy()
     return fit, holdout, {"new_fit_rows": int(fit.source.eq("application_2026_plus").sum()),
-                          "holdout_rows": len(holdout)}
+                          "holdout_rows": len(holdout),
+                          "year_start_fit_rows_excluded": int(undated.sum()),
+                          "near_duplicate_fit_rows_excluded": len(near)}
+
+
+def _near_duplicate_fit_ids(fit: pd.DataFrame, holdout: pd.DataFrame) -> set[str]:
+    """Training Work IDs whose title nearly matches a holdout title (similarity >= 0.96)."""
+    if fit.empty or holdout.empty:
+        return set()
+    frame = pd.concat([fit[["work_id", "title"]].assign(split="fit"),
+                       holdout[["work_id", "title"]].assign(split="holdout")], ignore_index=True)
+    frame = frame.assign(version_group=frame.work_id, usable_for_ml=True)
+    risks = near_cross_period_risks(frame)
+    if risks.empty:
+        return set()
+    return (set(risks.loc[risks.split_a.eq("fit"), "work_id_a"])
+            | set(risks.loc[risks.split_b.eq("fit"), "work_id_b"]))
 
 
 def evaluate_candidate(fit: pd.DataFrame, holdout: pd.DataFrame, classes: list[str],
@@ -210,8 +260,10 @@ def evaluate_promotion(candidate, incumbent, calibration: pd.DataFrame,
     ordered = np.sort(cal_outside)
     boundary = ordered[max(0, int(np.ceil(0.8 * len(ordered))) - 1)]
     threshold = float(np.nextafter(boundary, np.inf))
-    selected_scores = cal_scores[calibration.primary_topic_id.isin(classes).to_numpy()]
-    floor = float(min(np.quantile(selected_scores, 0.25), np.nextafter(threshold, -np.inf)))
+    # Same rule as the frozen bundle (final_open_set.py): the lower quartile of
+    # all calibration margins. In-catalogue margins alone mostly clear the
+    # threshold, which would leave no "needs confirmation" band.
+    floor = float(min(np.quantile(cal_scores, 0.25), np.nextafter(threshold, -np.inf)))
     selected = evaluation.primary_topic_id.isin(classes).to_numpy()
     y = evaluation.primary_topic_id.to_numpy()
     text = evaluation.text.tolist()
@@ -258,6 +310,21 @@ def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
     skip_path = _skip_record(output_root, start, end)
     preview = {"quarter_start": start.isoformat(), "quarter_end": end.isoformat(),
                "execute": execute, "status": "dry_run" if not execute else "not_run"}
+    # A quarter whose retry window passed without a candidate or skip record
+    # (machine off, sync stuck) is recorded instead of disappearing silently.
+    # The record does not block a later manual attempt with --as-of.
+    missed = missed_quarters(output_root, start)
+    if missed:
+        preview["missed_quarters"] = [f"{a}..{b}" for a, b in missed]
+        if execute:
+            for a, b in missed:
+                record = _missed_record(output_root, a, b)
+                if not record.exists():
+                    _write_json_atomic(record, {
+                        "quarter_start": a.isoformat(), "quarter_end": b.isoformat(), "status": "missed",
+                        "detected_at_utc": datetime.now(timezone.utc).isoformat(),
+                        "detected_while_attempting": f"{start}..{end}",
+                        "retry": f"openalex-refresh-model --as-of {b + timedelta(days=15)} --execute"})
     if run_dir.exists() or skip_path.exists():
         # One attempt per quarter: the daily retry window must never retrain,
         # overwrite a candidate, or re-litigate a recorded data shortfall.
@@ -395,8 +462,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--as-of", type=date.fromisoformat, default=datetime.now(timezone.utc).date())
     parser.add_argument("--execute", action="store_true", help="Train a versioned candidate")
     parser.add_argument("--promote-on-pass", action="store_true", help="Atomically activate only if all gates pass")
-    parser.add_argument("--web-dir", type=Path, default=Path("data/analysis/finalization_p2_web_data_20261101_v3"))
+    parser.add_argument("--web-dir", type=Path, default=DEFAULT_WEB_DIR)
+    manual = parser.add_mutually_exclusive_group()
+    manual.add_argument("--promote", metavar="CANDIDATE",
+                        help="Activate an existing candidate folder under --output-root whose gates passed "
+                             "(for a run made without --promote-on-pass, or an interrupted promotion)")
+    manual.add_argument("--rollback", action="store_true",
+                        help="Re-activate the previously active candidate, or the frozen model if none")
     args = parser.parse_args(argv)
+    if args.promote or args.rollback:
+        if args.execute or args.promote_on_pass:
+            parser.error("--promote/--rollback cannot be combined with --execute or --promote-on-pass")
+        if args.promote:
+            if Path(args.promote).name != args.promote:
+                parser.error("--promote takes a candidate folder name, not a path")
+            result = promote(args.output_root, args.output_root / args.promote, args.web_dir)
+        else:
+            result = rollback(args.output_root, args.web_dir)
+        print(json.dumps(result, indent=2))
+        return 0
     print(json.dumps(run(args.sync_root, args.integrated, args.base_model, args.output_root,
                          args.as_of, execute=args.execute, promote_on_pass=args.promote_on_pass,
                          web_dir=args.web_dir), indent=2))

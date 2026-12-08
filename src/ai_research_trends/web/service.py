@@ -6,7 +6,7 @@ import os
 import hashlib
 import json
 import warnings
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from ai_research_trends.analysis.web_queries import ResearchData
@@ -108,7 +108,12 @@ def sync_status() -> dict | None:
 
 def with_freshness(status: dict, *, stale_after_hours: float = 48,
                    now: datetime | None = None) -> dict:
-    """Describe freshness without claiming complete OpenAlex change capture."""
+    """Describe freshness without claiming complete OpenAlex change capture.
+
+    Stale when either the last successful window or the end of the latest
+    covered publication day is older than the threshold. A run that re-scans
+    past days and then fails refreshes the first but not the second.
+    """
     if not 1 <= stale_after_hours <= 8760:
         raise ValueError("Invalid freshness threshold")
     observed = datetime.fromisoformat(status["last_success_at_utc"].replace("Z", "+00:00"))
@@ -117,8 +122,13 @@ def with_freshness(status: dict, *, stale_after_hours: float = 48,
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         raise ValueError("Reference time must be timezone-aware")
-    hours = max(0.0, (reference.astimezone(timezone.utc) - observed.astimezone(timezone.utc)).total_seconds() / 3600)
-    return {**status, "hours_since_success": hours, "stale": hours > stale_after_hours,
+    reference = reference.astimezone(timezone.utc)
+    hours = max(0.0, (reference - observed.astimezone(timezone.utc)).total_seconds() / 3600)
+    covered_until = datetime.combine(date.fromisoformat(status["window_end"]) + timedelta(days=1),
+                                     time(), timezone.utc)
+    coverage_hours = max(0.0, (reference - covered_until).total_seconds() / 3600)
+    return {**status, "hours_since_success": hours, "hours_since_coverage": coverage_hours,
+            "stale": max(hours, coverage_hours) > stale_after_hours,
             "stale_after_hours": stale_after_hours}
 
 
@@ -230,7 +240,7 @@ def load_synced_works(path: Path):
 def search_synced(frame, *, keyword: str | None = None, topic_id: str | None = None,
                   work_type: str | None = None, month: str | None = None,
                   sort: str = "publication_date_desc", page: int = 1, page_size: int = 20) -> dict:
-    """Same contract as ``ResearchData.search_papers``, over synced 2026+ works."""
+    """Same contract as ``ResearchData.search_papers``, over synced works from 2026 onward."""
     import pandas as pd
 
     if page < 1 or not 1 <= page_size <= 100:
@@ -250,5 +260,5 @@ def search_synced(frame, *, keyword: str | None = None, topic_id: str | None = N
     frame = frame.sort_values(columns, ascending=ascending, kind="stable")
     total = len(frame)
     frame = frame.iloc[(page - 1) * page_size:page * page_size]
-    return {"scope": "synced_2026_application_works_not_research_sample", "total": total, "page": page,
+    return {"scope": "synced_application_works_2026_onward_not_research_sample", "total": total, "page": page,
             "page_size": page_size, "items": frame.astype(object).where(pd.notna(frame), None).to_dict("records")}

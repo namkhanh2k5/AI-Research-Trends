@@ -11,20 +11,34 @@ from ai_research_trends.ml.quarterly_refresh import (_source_rows, covered_from,
 from ai_research_trends.web.scheduled_sync import due, main as sync_if_due
 
 
-def test_fourteen_day_success_cadence(monkeypatch, capsys):
+def test_fourteen_day_coverage_cadence(monkeypatch, capsys):
     now = datetime.now(timezone.utc)
-    recent = {"last_success_at_utc": (now - timedelta(days=13)).isoformat()}
-    old = {"last_success_at_utc": (now - timedelta(days=15)).isoformat()}
+    today = now.date()
+    recent = {"window_end": str(today - timedelta(days=13)), "last_success_at_utc": now.isoformat()}
+    old = {"window_end": str(today - timedelta(days=14)), "last_success_at_utc": now.isoformat()}
     assert not due(recent, now)
     assert due(old, now)
     assert due(None, now)
     with pytest.raises(ValueError):
-        due({"last_success_at_utc": (now + timedelta(days=1)).isoformat()}, now)
+        due({"window_end": str(today + timedelta(days=1))}, now)
     monkeypatch.setattr("ai_research_trends.web.scheduled_sync.read_sync_status", lambda _: recent)
     monkeypatch.setattr("ai_research_trends.web.scheduled_sync.sync_main",
                         lambda _: pytest.fail("Sync must not run when not due"))
     assert sync_if_due(["--execute"]) == 0
     assert '"due": false' in capsys.readouterr().out
+
+
+def test_cadence_ignores_finish_time_and_partial_runs():
+    # A run that finished at 20:24 UTC is due again when the timer fires at
+    # 20:15 UTC fourteen days later; comparing timestamps would wait a day.
+    finished = datetime(2026, 12, 21, 20, 24, tzinfo=timezone.utc)
+    status = {"window_end": "2026-12-21", "last_success_at_utc": finished.isoformat()}
+    assert not due(status, datetime(2027, 1, 3, 20, 15, tzinfo=timezone.utc))
+    assert due(status, datetime(2027, 1, 4, 20, 15, tzinfo=timezone.utc))
+    # A run that re-scanned old days and then failed refreshes the success time
+    # but not the covered date, so the next daily firing retries it.
+    stuck = {"window_end": "2026-12-31", "last_success_at_utc": "2027-01-18T20:20:00+00:00"}
+    assert due(stuck, datetime(2027, 1, 19, 20, 15, tzinfo=timezone.utc))
 
 
 def test_scheduler_forwards_due_run(monkeypatch):
@@ -34,6 +48,12 @@ def test_scheduler_forwards_due_run(monkeypatch):
                         lambda args: called.append(args) or 0)
     assert sync_if_due(["--execute"]) == 0
     assert "--execute" in called[0] and "--max-days" in called[0]
+    assert "--rescan-year-start" in called[0]
+    assert called[0][called[0].index("--lookback-days") + 1] == "14"
+    assert called[0][called[0].index("--year-start-max-records") + 1] == "60000"
+    called.clear()
+    assert sync_if_due(["--execute", "--no-rescan-year-start"]) == 0
+    assert "--rescan-year-start" not in called[0]
     called.clear()
     assert sync_if_due([]) == 0
     assert not called
@@ -67,7 +87,36 @@ def test_quarterly_train_holdout_is_temporal_and_deduplicated():
     fit, holdout, stats = _source_rows(original, app, date(2026, 10, 1), date(2026, 12, 31), {"T1"})
     assert set(fit.work_id) == {"https://openalex.org/W1", "https://openalex.org/W2"}
     assert set(holdout.work_id) == {"https://openalex.org/W3"}
-    assert stats == {"new_fit_rows": 1, "holdout_rows": 1}
+    assert stats == {"new_fit_rows": 1, "holdout_rows": 1, "year_start_fit_rows_excluded": 0,
+                     "near_duplicate_fit_rows_excluded": 0}
+
+
+def test_quarterly_training_excludes_near_versions_and_undated_year_start_works():
+    abstract = " ".join(["Neural"] * 30)
+    def row(number, title, day, doi=None):
+        return {"work_id": f"https://openalex.org/W{number}", "title": title, "abstract": abstract,
+                "doi": doi, "primary_topic_id": "T1", "publication_date": day}
+    original = pd.DataFrame([row(1, "Older unrelated study of graph partitioning heuristics", "2023-01-01")])
+    app = pd.DataFrame([
+        # A 2026 preprint and its journal version in the quarter: new DOI, one letter changed.
+        row(2, "Vision transformer for low-light image enhancement in surveillance footage",
+            "2026-05-04", doi="10.48550/arxiv.1"),
+        row(3, "Vision transformers for low-light image enhancement in surveillance footage",
+            "2026-11-02", doi="10.1000/journal.1"),
+        # Year-only works are dated 1 January; their real date may be in the quarter.
+        row(4, "Year only record about speech recognition benchmarks", "2026-01-01"),
+        row(5, "Ordinary pre-quarter study of reinforcement learning agents", "2026-03-10"),
+        row(6, "Validation study of retrieval augmented generation pipelines", "2026-10-20"),
+    ])
+    fit, holdout, stats = _source_rows(original, app, date(2026, 10, 1), date(2026, 12, 31), {"T1"})
+    assert set(fit.work_id) == {"https://openalex.org/W1", "https://openalex.org/W5"}
+    assert set(holdout.work_id) == {"https://openalex.org/W3", "https://openalex.org/W6"}
+    assert stats["near_duplicate_fit_rows_excluded"] == 1
+    assert stats["year_start_fit_rows_excluded"] == 1
+    # In the first quarter, 1 January is inside the evaluation period, not training.
+    fit_q1, holdout_q1, stats_q1 = _source_rows(original, app, date(2026, 1, 1), date(2026, 3, 31), {"T1"})
+    assert stats_q1["year_start_fit_rows_excluded"] == 0
+    assert "https://openalex.org/W4" in set(holdout_q1.work_id)
 
 
 def test_quarterly_gate_refuses_tiny_or_uncovered_recent_data():
