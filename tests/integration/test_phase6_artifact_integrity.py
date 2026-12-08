@@ -35,7 +35,9 @@ def test_phase6_mapping_preserves_distinct_manifest_identities():
         assert (ROOT / entry["published_aggregates"]).exists()
 
 
-def test_pilot_and_reproduction_have_identical_outputs_but_distinct_manifests():
+def test_pilot_and_reproduction_have_identical_outputs_but_distinct_manifests(require_lfs):
+    # verify_phase6 hashes every migrated artifact, including this Git LFS model.
+    require_lfs("data/analysis/phase6/validation/catalogue_b_linear_svm.joblib")
     result = verify_phase6(ROOT)
     assert result["status"] == "PASS"
     assert result["historical_runs"] == 6

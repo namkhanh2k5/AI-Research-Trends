@@ -19,6 +19,8 @@ from ai_research_trends.analysis.validation import verify_run
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "data/analysis/phase4_stratified_20261019T155909Z_v3"
+# The run manifest pins the SHA-256 of every Phase 3 table (Git LFS objects).
+PHASE3_TABLES = "data/processed/openalex_stratified/stratified_20261019T155909Z/*.parquet"
 PUBLISHED = ROOT / "reports/figures/phase4"
 PUBLICATION = ROOT / "reports/figures/phase4_figure_publication.json"
 REPORT = ROOT / "reports/research/2_rq1-rq4_landscape/analysis_report.md"
@@ -94,7 +96,8 @@ def test_rq3_scientific_language_and_model_identity() -> None:
 
 
 @pytest.mark.skipif(not (RUN / "manifest.json").is_file(), reason="local Phase 4 run is Git-ignored")
-def test_verified_source_and_publication_correspondence(tmp_path: Path) -> None:
+def test_verified_source_and_publication_correspondence(tmp_path: Path, require_lfs) -> None:
+    require_lfs(PHASE3_TABLES)
     summary = verify_run(RUN)
     assert summary["output_files"] == 64
     manifest = json.loads((RUN / "manifest.json").read_text())
@@ -113,7 +116,8 @@ def test_verified_source_and_publication_correspondence(tmp_path: Path) -> None:
 
 
 @pytest.mark.skipif(not (RUN / "manifest.json").is_file(), reason="local Phase 4 run is Git-ignored")
-def test_report_generator_sync_and_verified_rq3_values(tmp_path: Path) -> None:
+def test_report_generator_sync_and_verified_rq3_values(tmp_path: Path, require_lfs) -> None:
+    require_lfs(PHASE3_TABLES)
     regenerated = tmp_path / "report.md"
     publish_verified_report(RUN, regenerated)
     assert regenerated.read_bytes() == REPORT.read_bytes()

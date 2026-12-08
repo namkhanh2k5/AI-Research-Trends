@@ -184,7 +184,12 @@ def test_audit_rejects_outputs_inside_source(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(not (LOCAL_AUDIT / "manifest.json").is_file(),
                     reason="Git-ignored local Phase 5 audit is unavailable")
-def test_real_audit_checksums_and_published_outputs(tmp_path: Path) -> None:
+def test_real_audit_checksums_and_published_outputs(tmp_path: Path, require_lfs) -> None:
+    # verify_audit re-hashes its three source tables and every audit output.
+    require_lfs(PROCESSED / "works.parquet", PROCESSED / "references.parquet",
+                PROCESSED / "category_membership.parquet",
+                LOCAL_AUDIT / "sample_reference_frequencies.csv",
+                LOCAL_AUDIT / "reference_lorenz.csv")
     result = verify_audit(LOCAL_AUDIT, PROCESSED, ROOT / "reports",
                           ROOT / "reports/figures/phase5")
     assert result == {"valid": True, "decision": "REVISE", "source_tables_verified": 3,

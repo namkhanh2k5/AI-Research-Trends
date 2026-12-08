@@ -20,7 +20,11 @@ openalex-paper-discovery verify
 streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
 
-Run plain `git lfs pull` for complete retained-artifact verification. The
+With only these three LFS files, the test run skips the tests that need other
+LFS files; each skip names the missing files and the `git lfs pull` command
+that downloads them (the guard is the `require_lfs` fixture in
+`tests/conftest.py`). Run plain `git lfs pull` for the full test suite and
+complete retained-artifact verification. The
 original immutable collection, processed tables, Phase 4 run, Phase 5 audit,
 Phase 6 run, integrated ML tables, final model and web package have distinct
 manifests and verifiers. Their exact current paths are in

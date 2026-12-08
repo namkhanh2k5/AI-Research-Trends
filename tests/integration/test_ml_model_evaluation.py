@@ -142,7 +142,7 @@ def test_diagnostic_groups_only_emit_aggregate_errors():
     assert "private-1" not in str(result)
 
 
-def test_local_verified_runs_and_inference_when_available():
+def test_local_verified_runs_and_inference_when_available(require_lfs):
     """Integration smoke uses retained artifacts, optional in source-only clones."""
     root = Path.cwd()
     integrated = root / "data/processed/ml_topic_classification/finalization_p2_20261101_v3"
@@ -152,6 +152,12 @@ def test_local_verified_runs_and_inference_when_available():
     web = root / "data/artifacts/web/topic_explorer"
     if not all(path.is_dir() for path in (integrated, closed, opened, bundle, web)):
         pytest.skip("Retained research artifacts unavailable")
+    # verify_experiment re-hashes both runs, the integrated Phase 2 tables and the
+    # Phase 3 tables they were built from; the service loads the model and index.
+    require_lfs(closed / "*.parquet", closed / "models/*.joblib",
+                opened / "*.parquet", opened / "models/*.joblib",
+                integrated / "*.parquet", bundle / "model.joblib", web / "paper_index.parquet",
+                "data/processed/openalex_stratified/stratified_20261019T155909Z/*.parquet")
     assert verify_experiment(closed, integrated)["valid"]
     assert verify_experiment(opened, integrated)["valid"]
     service = TopicPlacementService(bundle, web)

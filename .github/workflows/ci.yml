@@ -4,16 +4,36 @@ on:
   push:
   pull_request:
 
+# A newer push to the same branch or pull request replaces a run in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # pyproject.toml declares requires-python >= 3.11.
+        python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+      # Git LFS objects (about 330 MB) are cached by content, so a run downloads
+      # them only when a tracked LFS file changes, not on every push.
+      - name: Git LFS cache key
+        id: lfs
+        run: echo "key=lfs-v1-$(git lfs ls-files --long | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+      - name: Restore Git LFS objects
+        uses: actions/cache@v4
         with:
-          lfs: true
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+      - name: Check out Git LFS files
+        run: git lfs pull
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install project and web dependencies
         run: python -m pip install -e ".[dev,web,deliverables]"

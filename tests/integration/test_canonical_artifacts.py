@@ -10,10 +10,11 @@ from ai_research_trends.preprocessing.validate_tables import file_sha256
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_web_and_model_aliases_are_verified_without_duplicate_payloads() -> None:
+def test_web_and_model_aliases_are_verified_without_duplicate_payloads(require_lfs) -> None:
     paths = application_artifacts()
     web = paths["web_data"]
     model = paths["model_bundle"]
+    require_lfs(web / "paper_index.parquet", model / "model.joblib")  # hashed below
     assert verify_web(web)["outputs_verified"] == 22
     assert (ROOT / "data/analysis/finalization_p2_web_data_20261101_v3").resolve() == web
     assert (ROOT / "models/finalization_p3/topic_placement_v2").resolve() == model

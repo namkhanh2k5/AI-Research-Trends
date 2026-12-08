@@ -174,7 +174,7 @@ def test_published_rq6_report_figure_links_resolve():
         assert image.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n"
 
 
-def test_finalization_p2_master_manifest_still_verifies():
+def test_finalization_p2_master_manifest_still_verifies(require_lfs):
     """Repository cleanups must not prune a child manifest the Phase 2 master binds."""
     from ai_research_trends.analysis.finalization_manifest import verify as verify_master
     from ai_research_trends.ml.validate_integrated_data import verify_run
@@ -183,7 +183,8 @@ def test_finalization_p2_master_manifest_still_verifies():
     result = verify_master(root / "data/analysis/finalization_p2_master_20261101_v1.json")
     assert result["valid"] and result["child_manifests"] == 7
     integrated = root / "data/processed/ml_topic_classification/finalization_p2_20261101_v3"
-    if (integrated / "train.parquet").read_bytes()[:4] != b"PAR1":
-        pytest.skip("Integrated Parquet outputs not restored from Git LFS")
+    # verify_run re-hashes the integrated tables and the Phase 3 tables they came from.
+    require_lfs(integrated / "*.parquet",
+                "data/processed/openalex_stratified/stratified_20261019T155909Z/*.parquet")
     compared = verify_run(integrated, integrated.with_name(integrated.name + "_rerun"))
     assert all(compared["deterministic_compare"].values())

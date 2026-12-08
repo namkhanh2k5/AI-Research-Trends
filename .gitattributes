@@ -2,3 +2,6 @@
 *.parquet filter=lfs diff=lfs merge=lfs -text
 *.joblib filter=lfs diff=lfs merge=lfs -text
 *.pkl filter=lfs diff=lfs merge=lfs -text
+# Two CSVs over 5 MB; byte-for-byte unchanged, so their manifest hashes still verify.
+data/analysis/phase5_literature_pilot_20261028_v4/sample_reference_frequencies.csv filter=lfs diff=lfs merge=lfs -text
+data/analysis/phase5_literature_pilot_20261028_v4/reference_lorenz.csv filter=lfs diff=lfs merge=lfs -text

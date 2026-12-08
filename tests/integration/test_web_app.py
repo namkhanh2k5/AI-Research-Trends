@@ -20,9 +20,10 @@ def test_draft_fingerprint_and_doi_links():
     assert doi_url("not-a-doi") is None
 
 
-def test_manual_topic_browse_does_not_load_model(monkeypatch):
+def test_manual_topic_browse_does_not_load_model(monkeypatch, require_lfs):
     if not artifact_paths()[0].exists():
         pytest.skip("Verified local web artifacts absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     data = load_research()
     import ai_research_trends.web.service as service
 
@@ -59,9 +60,10 @@ VIEWS = {"Research Landscape": "views/landscape.py", "Topic Explorer": "views/to
          "Methodology & Model Evaluation": "views/methodology.py", "Home": "views/home.py"}
 
 
-def test_app_loads_home():
+def test_app_loads_home(require_lfs):
     if not artifact_paths()[0].exists():
         pytest.skip("Verified local web artifacts absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"), default_timeout=30).run()
@@ -69,9 +71,10 @@ def test_app_loads_home():
     assert any("Explore AI" in x.value for x in app.title)
 
 
-def test_every_public_page_renders_without_unwanted_inference():
+def test_every_public_page_renders_without_unwanted_inference(require_lfs):
     if not artifact_paths()[0].exists():
         pytest.skip("Verified local web artifacts absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"), default_timeout=40).run()
@@ -82,10 +85,11 @@ def test_every_public_page_renders_without_unwanted_inference():
         assert any(expected in heading.value for heading in app.title), (name, [t.value for t in app.title])
 
 
-def test_actual_local_inference_requires_confirmation():
+def test_actual_local_inference_requires_confirmation(require_lfs):
     web, model = artifact_paths()
     if not web.exists() or not model.exists():
         pytest.skip("Private model/web artifacts absent from clean clone")
+    require_lfs(web / "paper_index.parquet", model / "model.joblib")
     from ai_research_trends.web.service import load_model
 
     result = classify(load_model(), "Interpretable computer vision for medical images",
@@ -97,10 +101,11 @@ def test_actual_local_inference_requires_confirmation():
     assert result["status"] in {"confident_suggestion", "needs_user_confirmation", "no_confident_match"}
 
 
-def test_app_confirmation_and_stale_draft_state():
+def test_app_confirmation_and_stale_draft_state(require_lfs):
     web, model = artifact_paths()
     if not web.exists() or not model.exists():
         pytest.skip("Private model/web artifacts absent from clean clone")
+    require_lfs(web / "paper_index.parquet", model / "model.joblib")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
@@ -126,9 +131,10 @@ def test_app_confirmation_and_stale_draft_state():
     assert "confirmed_topic" not in app.session_state
 
 
-def test_paper_discovery_works_without_topic_suggestion_and_resets_on_edit():
+def test_paper_discovery_works_without_topic_suggestion_and_resets_on_edit(require_lfs):
     if not artifact_paths()[0].exists() or not discovery_path().exists():
         pytest.skip("Verified local web/retrieval artifacts absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
@@ -145,9 +151,10 @@ def test_paper_discovery_works_without_topic_suggestion_and_resets_on_edit():
     assert "discovery_result" not in app.session_state
 
 
-def test_manual_topic_confirmation_does_not_require_inference():
+def test_manual_topic_confirmation_does_not_require_inference(require_lfs):
     if not artifact_paths()[0].exists():
         pytest.skip("Verified web package absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     from streamlit.testing.v1 import AppTest
 
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"),
@@ -163,9 +170,10 @@ def test_manual_topic_confirmation_does_not_require_inference():
     assert "confirmed_topic" not in app.session_state
 
 
-def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch):
+def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch, require_lfs):
     if not artifact_paths()[0].exists():
         pytest.skip("Verified local web artifacts absent from clean clone")
+    require_lfs(artifact_paths()[0] / "paper_index.parquet")
     import pandas as pd
     from streamlit.testing.v1 import AppTest
 
