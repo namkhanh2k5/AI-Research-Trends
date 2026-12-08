@@ -183,3 +183,30 @@ def test_batched_transform_matches_a_single_fit_transform(tmp_path, tiny_index, 
     a, b = verify_index(batched), verify_index(tiny_index)
     assert a["stats"]["vocabulary_fit_works"] == a["stats"]["indexed_works"] == b["stats"]["indexed_works"]
     assert a["files"] == b["files"]
+
+
+def test_top_k_keeps_score_then_work_id_order_through_ties(tmp_path, monkeypatch):
+    abstract = "We study neural translation with attention models across several multilingual benchmark corpora."
+    titles = {"W30": "The neural translation attention model study", "W10": "A neural translation attention model study",
+              "W20": "One neural translation attention model study",  # stop words only: identical vectors
+              "W40": "Neural translation for satellite image segmentation"}
+    works = pd.DataFrame([{"work_id": f"https://openalex.org/{wid}", "title": title, "abstract": abstract,
+                           "publication_date": "2021-02-01", "publication_year": 2021, "work_type": "article",
+                           "doi": None, "primary_topic_id": "https://openalex.org/T10028", "cited_by_count": 0}
+                          for wid, title in titles.items()])
+    source = tmp_path / "source" / "works.parquet"
+    source.parent.mkdir()
+    works.to_parquet(source, index=False)
+    (source.parent / "manifest.json").write_text(json.dumps(
+        {"status": "complete", "tables": {"works": {"rows": len(works), "sha256": file_sha256(source)}}}))
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / "manifest.json").write_text("{}")
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.verify_web_data", lambda path: None)
+    build_index(source, tmp_path / "web", tmp_path / "index", min_df=1)
+    discovery = PaperDiscovery(tmp_path / "index")
+    ranked = [item["work_id"].rsplit("/", 1)[1] for item in
+              discovery.search(titles["W10"], abstract, top_k=4)["items"]]
+    assert ranked == ["W10", "W20", "W30", "W40"]
+    for k in (1, 2, 3):
+        assert [item["work_id"].rsplit("/", 1)[1] for item in
+                discovery.search(titles["W10"], abstract, top_k=k)["items"]] == ranked[:k]

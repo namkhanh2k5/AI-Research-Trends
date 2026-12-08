@@ -288,6 +288,9 @@ class PaperDiscovery:
         self.manifest = verify_index(directory, works_path=works_path, web_dir=web_dir)
         self.vectorizer = _load_vectorizer(directory / "vectorizer.json")
         self.matrix = sparse.load_npz(directory / "matrix.npz")
+        # Older indexes were saved with unsorted columns; sorting in memory makes
+        # each paper's score a sum in term order, as the scoring below assumes.
+        self.matrix.sort_indices()
         self.papers = pd.read_parquet(directory / "papers.parquet")
         if self.matrix.shape[1] != len(self.vectorizer.vocabulary_):
             raise ValueError("Vectorizer vocabulary and matrix disagree")
@@ -326,7 +329,9 @@ class PaperDiscovery:
         if query.nnz == 0:
             return {"scope": self.manifest["scope"], "items": [], "eligible_matches": 0,
                     "latency_ms": (time.perf_counter() - started) * 1000}
-        scores = (query @ self.matrix.T).toarray().ravel()
+        # Same products summed in the same term order as ``query @ matrix.T``,
+        # without transposing the whole matrix for every query.
+        scores = (self.matrix @ query.T).toarray().ravel()
         frame = self.papers
         mask = scores > 0
         if not include_title_only: mask &= frame.text_status.eq("title_and_abstract").to_numpy()
@@ -338,7 +343,14 @@ class PaperDiscovery:
         if work_type is not None: mask &= frame.work_type.eq(work_type).to_numpy()
         if exclude_work_id is not None: mask &= frame.work_id.ne(exclude_work_id).to_numpy()
         indices = np.flatnonzero(mask)
-        ranked = sorted(indices, key=lambda idx: (-float(scores[idx]), frame.work_id.iat[idx]))[:top_k]
+        candidates = indices
+        if len(indices) > top_k:
+            # Only works scoring at least the k-th best can be ranked; every tie
+            # at that score is kept, so the (score, Work ID) order is unchanged.
+            eligible = scores[indices]
+            kth = np.partition(eligible, len(indices) - top_k)[len(indices) - top_k]
+            candidates = indices[eligible >= kth]
+        ranked = sorted(candidates, key=lambda idx: (-float(scores[idx]), frame.work_id.iat[idx]))[:top_k]
         items = []
         for idx in ranked:
             record = frame.iloc[idx]
