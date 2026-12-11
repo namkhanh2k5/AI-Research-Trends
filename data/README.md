@@ -38,17 +38,46 @@ A few old paths are symbolic links to their current location; for example,
 `analysis/finalization_p2_web_data_20261101_v3` points to
 `artifacts/web/topic_explorer`.
 
-## Verification
+## Main runs
 
-Each run can be checked against its manifest without changing anything; see
-[docs/08_reproducibility.md](../docs/08_reproducibility.md). New collections
-must go into a **new** versioned folder. Never overwrite an existing run.
+Run a full `git lfs pull` first, then each command from the repository root.
+They only read: each one compares the stored files with the SHA-256 values in
+the run's manifest.
+
+| Run | What it is for | Check it with |
+|---|---|---|
+| [raw/openalex_stratified/stratified_20261019T155909Z](raw/openalex_stratified/stratified_20261019T155909Z/) | The 12,000-work sample as OpenAlex returned it | `openalex-verify-collection data/raw/openalex_stratified/stratified_20261019T155909Z/manifest.json` |
+| [processed/openalex_stratified/stratified_20261019T155909Z](processed/openalex_stratified/stratified_20261019T155909Z/) | The eight cleaned tables behind RQ2–RQ6 and the app's paper search | `openalex-validate-processed --output-dir data/processed/openalex_stratified/stratified_20261019T155909Z --plan data/metadata/phase2_sampling_plan.json --population data/metadata/population_counts_pre_phase2.json --config config/topics.yaml` |
+| [analysis/phase4_stratified_20261019T155909Z_v3](analysis/phase4_stratified_20261019T155909Z_v3/) | RQ1–RQ4 tables and figures, published in the [analysis report](../reports/research/2_rq1-rq4_landscape/analysis_report.md) | `openalex-validate-phase4 data/analysis/phase4_stratified_20261019T155909Z_v3` |
+| [analysis/phase5_literature_pilot_20261028_v4](analysis/phase5_literature_pilot_20261028_v4/) | RQ5 reference network, published in the [RQ5 reports](../reports/research/3_rq5_references/) | `openalex-verify-literature-audit data/analysis/phase5_literature_pilot_20261028_v4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z` |
+| [analysis/phase6](analysis/phase6/) | RQ6 topic labels, published in the [RQ6 report](../reports/research/4_rq6_topic_labels/rq6_report.md) | `openalex-verify-phase6` |
+| [raw/openalex_ml_expansion/ml_expansion_20261101T052506Z](raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/) | The 2,515 extra works used only to train the classifier | `openalex-verify-ml-expansion data/raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/manifest.json` |
+| [processed/ml_topic_classification/finalization_p2_20261101_v3](processed/ml_topic_classification/finalization_p2_20261101_v3/) | Training, 2024 development and 2025 test tables | `openalex-verify-integrated-topics data/processed/ml_topic_classification/finalization_p2_20261101_v3` |
+| [analysis/finalization_p3_models_20261101_v1](analysis/finalization_p3_models_20261101_v1/) | Model comparison on 2024, published in the [model report](../reports/topic_model/final_report.md) | `openalex-verify-final-ml data/analysis/finalization_p3_models_20261101_v1` |
+| [analysis/finalization_p3_open_set_20261101_v1](analysis/finalization_p3_open_set_20261101_v1/) | Threshold for "no confident match", published in the [open-set report](../reports/topic_model/open_set_evaluation.md) | `openalex-verify-final-ml data/analysis/finalization_p3_open_set_20261101_v1` |
+| [analysis/finalization_p3_final_test_2025_v1](analysis/finalization_p3_final_test_2025_v1/) | The single 2025 test, published in the [2025 result](../reports/topic_model/final_test_2025.md) | `python -m pytest -q tests/integration/test_web_evidence.py` (never run the 2025 test itself again) |
+| [artifacts/web/topic_explorer](artifacts/web/topic_explorer/) | What the dashboard shows | `openalex-build-web-data verify data/artifacts/web/topic_explorer` |
+| [models/topic_placement_v2](../models/topic_placement_v2/) | The classifier the app uses | `python -m pytest -q tests/integration/test_fixed_predictions.py` |
+
+New collections and analyses must go into a **new** versioned folder. Never
+overwrite an existing run. [docs/08_reproducibility.md](../docs/08_reproducibility.md)
+explains the checks and what a new run records about its origin.
 
 ## Known issues in retained runs
 
 The manifests fix these files byte for byte, so they are left as they are. The
-code that wrote them has been corrected; a new run writes the corrected form.
-No figure, coefficient or conclusion in the reports depends on them.
+[analysis report](../reports/research/2_rq1-rq4_landscape/analysis_report.md)
+repeats the first two corrections next to its links to the tables. No figure,
+coefficient or conclusion in the reports depends on them.
+
+The code that wrote them has been corrected. If corrected files are needed,
+write a new run; a trial on 2026-12-11 reproduced the other 17 tables and all
+22 PNG figures byte for byte:
+
+```bash
+openalex-analyze-phase4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z \
+  --output-dir data/analysis/phase4_stratified_20261019T155909Z_v4
+```
 
 **`analysis/phase4_stratified_…_v3/fwci_descriptives.csv`.** In the
 `publication_year` and `primary_subfield_id` rows, `denominator` repeats `n`

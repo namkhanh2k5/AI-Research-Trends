@@ -1,17 +1,21 @@
 # Local research explorer and paper discovery
 
-The local Streamlit app has six pages: Home, Research Landscape (RQ1–RQ6),
-Topic Explorer, Classify My Research, Paper Explorer and Methodology/Model
-Evaluation. Start it with `streamlit run dashboard/app.py --server.address
+The local Streamlit app has seven pages: Home, Research Landscape (RQ1–RQ6),
+Topic Explorer, Paper Explorer, Classify My Research, Reading List and
+Methodology/Model Evaluation. Start it with `streamlit run dashboard/app.py --server.address
 127.0.0.1`. It is a research prototype, not a public hosted service.
 Each page has its own address, for example `/landscape`, `/topics`,
-`/classify`, `/papers` or `/methodology`. `.streamlit/config.toml` sets the
+`/papers`, `/classify`, `/reading_list` or `/methodology`. `.streamlit/config.toml` sets the
 accent colour for both light and dark mode and hides developer-only toolbar
 controls; restart the server after changing it.
 
 `dashboard/app.py` sets up the sidebar navigation and data-status card; each
 page is a script in `dashboard/views/`, and shared display helpers live in
 `ai_research_trends.web.ui`.
+
+Both Paper Explorer sources share their filtering, sorting and paging
+(`analysis/paper_query.py`). Their topic filters differ on purpose: the sample
+matches any of a work's topics, the synced works only its primary topic.
 
 Browser → `dashboard/app.py` → `ai_research_trends.web.service` → verified
 `ResearchData`/web package. Only “Suggest topics” loads the trusted frozen
@@ -22,6 +26,28 @@ validated recent application papers). Neither normal
 browsing nor inference calls OpenAlex.
 
 ## User workflow
+
+The main use is finding a way into a new topic. With a thesis on segmenting
+brain tumours in MRI scans, for example:
+
+1. **Topic brief.** Home opens the example topic, *Medical Image Segmentation
+   Techniques*; Topic Explorer has all fourteen. The brief describes the topic,
+   its growth and its related topics.
+2. **Papers.** *Find papers on this topic*, right below the description, opens
+   Paper Explorer with only that topic selected (466 works of the sample). The
+   keyword `MRI` narrows it to 29. Every filter can be changed there, and *Clear
+   filters* removes them all.
+3. **Reading list.** *Save* keeps a paper, once per OpenAlex Work ID. The list,
+   the filters and the page number stay while you visit other pages. *Reading
+   List* shows the saved papers and downloads them as CSV with title, year and
+   a DOI link, or the OpenAlex page when there is no DOI. Closing or reloading
+   the tab empties the list.
+
+Paper Explorer always has the 2020–2025 sample. Its second source, works synced
+from 2026 onward, appears only when the local sync store passes verification
+([snapshot states](#snapshot-states)).
+
+What each page shows, and how to read it:
 
 - Home and Research Landscape distinguish complete defined-population RQ1
   counts from original-sample RQ2–RQ4 results. Topic Briefs show official
@@ -113,6 +139,36 @@ publication day, is older than `sync_stale_hours` in `config/application.yaml`
 that the sync is overdue. `AI_TRENDS_SYNC_STALE_HOURS` (1–8760) overrides it for one process.
 If no valid sync exists, discovery falls back to the original index.
 
+### Snapshot states
+
+The dashboard, the sync commands and the model refresh all read the store
+through `web/sync_state.py`, which checks the files behind `state.json` against
+their recorded checksums and returns one of three states:
+
+| State | Meaning | Dashboard | `openalex-sync-if-due` |
+|---|---|---|---|
+| `missing` | Nothing was ever published | "Not synced"; original sample only | Starts the first sync |
+| `valid` | The published run verifies | Synced works shown | Syncs when due |
+| `invalid` | Published once, but a file is damaged, missing or does not match | "Sync data damaged" with the reason; original sample only | Stops with exit code 1 and changes nothing |
+
+An `invalid` store is never treated as a first sync, because starting over would
+publish a store holding only the last days. The message lists completed runs
+that still have their files. Check one, then publish it:
+
+```bash
+openalex-sync-application --republish sync_YYYYMMDDTHHMMSSZ_XXXXXXXX            # verifies only
+openalex-sync-application --republish sync_YYYYMMDDTHHMMSSZ_XXXXXXXX --execute
+```
+
+Returning to an older run moves the covered date back, so the next sync collects
+the difference again. The damaged pointer is kept as `state.invalid_<time>.json`.
+`--republish` makes no API request and refuses to replace a valid snapshot that
+the run was not built on.
+
+If a process stops after a run is finished but before `state.json` points to it,
+the next check with `--execute` verifies that run again and publishes it,
+provided it was built on the snapshot that is still published.
+
 The fallback queries OpenAlex works with publication dates in a bounded 2026+
 window, the same approved primary AI/CV subfields (1702/1707), article/review/
 preprint types, and explicit non-retracted status. It re-observes the last 14
@@ -127,7 +183,12 @@ window of its own and fails there. A failed window stops before any later date
 is processed; no incomplete window is published. At most 45 days are processed
 per invocation by default. With `--rescan-year-start` (which the scheduler
 passes), a regular run also re-observes 1 January of the current year when its
-window does not include it, because works with only a year keep arriving there. Use
+window does not include it, because works with only a year keep arriving there.
+That re-observation is recorded in `pending_rescans.json` before the regular
+windows start and removed once a published run covers the day. If it fails, the
+regular windows stay published and the next daily check retries only the missing
+part; `openalex-sync-application --pending-rescans --execute` does the same by
+hand. Use
 explicit `--from-date` and `--to-date` for a bounded manual
 backfill. The 2020–2025 research corpus definition is not changed.
 

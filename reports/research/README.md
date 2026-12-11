@@ -14,7 +14,8 @@ stages of the original research plan: phase 2 collection, phase 3 cleaning,
 phase 4 RQ1–RQ4, phase 5 RQ5 and phase 6 RQ6.
 
 Two machine-readable RQ2–RQ3 tables in the Phase 4 run carry labelling errors
-that do not change any reported result; the corrections are in
+that do not change any reported result; the corrections are next to the table
+links in the [analysis report](2_rq1-rq4_landscape/analysis_report.md) and in
 [data/README.md](../../data/README.md#known-issues-in-retained-runs).
 
 ## RQ5 reports

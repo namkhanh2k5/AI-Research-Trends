@@ -4,13 +4,34 @@ An undergraduate Data Science project that studies **six years of AI and
 Computer Vision research (2020–2025)** using the open bibliographic database
 [OpenAlex](https://openalex.org). It answers six research questions about
 publication growth, citations, Open Access, collaboration, reference networks
-and topic labels. It also includes a local web app for exploring the results,
-searching papers and getting a suggested research topic for your own draft.
+and topic labels. It also includes a local web app that helps someone new to a
+topic find papers to read.
 
 > **Scope.** "AI/CV research" here means OpenAlex articles, reviews and
 > preprints whose *primary* topic is in subfield 1702 (Artificial Intelligence)
 > or 1707 (Computer Vision and Pattern Recognition), excluding retractions.
 > It is not all AI research in the world.
+
+## What you can do with the app
+
+Say you have just chosen a thesis on **segmenting brain tumours in MRI scans**:
+
+1. **Read about the topic.** On *Home*, open the example *Medical Image
+   Segmentation*, or pick another of the fourteen topics. The topic brief says
+   what it covers, how fast it is growing and which topics it overlaps with.
+2. **Find papers on it.** *Find papers on this topic* opens *Paper Explorer*
+   with that topic already selected: 466 papers of the sample. Adding the
+   keyword `MRI` leaves 29. You can change or clear every filter there.
+3. **Save what you want to read.** Save three papers, open *Reading List* and
+   download it as CSV (title, year, DOI or OpenAlex link). The list lasts for
+   the browser session.
+
+If you already have a draft, *Classify My Research* suggests topics from its
+title and abstract, and you confirm one yourself.
+
+*Paper Explorer* always has the 2020–2025 sample. Works from 2026 onward are a
+second source, available only after [a sync](#keeping-the-app-up-to-date-optional)
+whose data pass verification. A fresh clone has none.
 
 ## The project in one picture
 
@@ -60,6 +81,7 @@ All classifier scores measure agreement with OpenAlex's machine-assigned
 | Find the report for each research question | [reports/README.md](reports/README.md) |
 | Read the final submitted report or slides | [deliverables/README.md](deliverables/README.md) |
 | Run the web app | [Quick start](#quick-start) below, then [docs/09_web_application.md](docs/09_web_application.md) |
+| Find a data or model run, and the command that checks it | [Main runs](data/README.md#main-runs) |
 | Find which code does what | [src/README.md](src/README.md) |
 | Find a file that used to live somewhere else | [docs/history/relocations.md](docs/history/relocations.md) |
 
@@ -71,7 +93,7 @@ docs/                     how the study was designed and how to run it (numbered
 reports/                  results: one folder per research question, the model and the web app
   research/                 1 data collection · 2 RQ1–RQ4 · 3 RQ5 · 4 RQ6
   topic_model/              classifier development and the 2025 hold-out test
-  figures/                  published PNG figures
+  figures/                  published figures (PNG; RQ1–RQ4 also as SVG)
   history/                  earlier planning, process and audit reports, kept for the record
 deliverables/             final academic report (MD/PDF/DOCX), slides and demo script
 src/ai_research_trends/   Python package: crawling → preprocessing → analysis → ml → web
@@ -101,13 +123,12 @@ git lfs install
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/namkhanh2k5/AI-Research-Trends.git
 cd AI-Research-Trends
 git lfs pull --include="models/topic_placement_v2/model.joblib,data/artifacts/web/topic_explorer/paper_index.parquet,data/processed/openalex_stratified/stratified_20261019T155909Z/works.parquet"
-python -m venv .venv && source .venv/bin/activate
-python -m pip install -e ".[dev,web,deliverables]"
-cp .env.example .env
-python -m pytest -q -ra -o addopts=''          # offline tests; those needing other LFS files are skipped
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install -c constraints.txt -e ".[web]"
 ```
 
-Build the paper-search index once, then start the app:
+[constraints.txt](constraints.txt) pins the versions the app and the saved model
+were tested with. Build the paper-search index once, then start the app:
 
 ```bash
 openalex-build-web-data verify data/artifacts/web/topic_explorer
@@ -115,10 +136,19 @@ openalex-paper-discovery build
 streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8501>. The app has six pages: **Home**, **Research
+Open <http://127.0.0.1:8501>. The app has seven pages: **Home**, **Research
 Landscape** (RQ1–RQ6), **Topic Explorer**, **Paper Explorer**, **Classify My
-Research** and **Methodology & Model Evaluation**. Browsing never calls
-OpenAlex; you need an `OPENALEX_API_KEY` in `.env` only to collect new data.
+Research**, **Reading List** and **Methodology & Model Evaluation**. Browsing
+never calls OpenAlex. Only collecting new data needs a key: copy `.env.example`
+to `.env` and set `OPENALEX_API_KEY`.
+
+To work on the code, install the development tools and run the offline tests.
+Tests that need other Git LFS files are skipped:
+
+```bash
+python -m pip install -c constraints.txt -e ".[dev,web,deliverables]"
+python -m pytest -q -ra -o addopts=''
+```
 
 To classify a draft from the command line (the result is a suggestion for you
 to confirm, not a label):
@@ -158,11 +188,11 @@ confirm that nothing has changed:
 | Processed tables | `openalex-validate-processed` |
 | RQ1–RQ4 analysis | `openalex-validate-phase4` |
 | RQ6 and topic runs | `openalex-verify-phase6` |
-| Classifier | `openalex-verify-integrated-topics`, `openalex-verify-final-ml` |
+| Classifier | `openalex-verify-ml-expansion`, `openalex-verify-integrated-topics`, `openalex-verify-final-ml` |
 | Web data | `openalex-build-web-data verify data/artifacts/web/topic_explorer` |
 
-Run a full `git lfs pull` first. [docs/08_reproducibility.md](docs/08_reproducibility.md)
-gives the exact arguments.
+Run a full `git lfs pull` first. [Main runs](data/README.md#main-runs) lists each
+run with its exact command.
 
 ## Limitations
 

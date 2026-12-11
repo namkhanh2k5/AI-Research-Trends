@@ -9,9 +9,9 @@ git lfs install
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/namkhanh2k5/AI-Research-Trends.git
 cd AI-Research-Trends
 git lfs pull --include="models/topic_placement_v2/model.joblib,data/artifacts/web/topic_explorer/paper_index.parquet,data/processed/openalex_stratified/stratified_20261019T155909Z/works.parquet"
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e ".[dev,web,deliverables]"
+python -m pip install -c constraints.txt -e ".[dev,web,deliverables]"
 python -m pip check
 python -m pytest -q -ra -o addopts=''
 openalex-build-web-data verify data/artifacts/web/topic_explorer
@@ -19,6 +19,13 @@ openalex-paper-discovery build
 openalex-paper-discovery verify
 streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
+
+`constraints.txt` pins the versions the model bundle was saved and tested with;
+the limits in `pyproject.toml` are wider. To run only the app, install
+`".[web]"`: it contains everything the dashboard, the sync and the model jobs
+import. `tests/integration/test_fixed_predictions.py` checks that three known
+drafts keep their topics, scores and status, so a package change that alters
+predictions is caught.
 
 With only these three LFS files, the test run skips the tests that need other
 LFS files; each skip names the missing files and the `git lfs pull` command
@@ -65,6 +72,18 @@ openalex-verify-final-ml data/analysis/finalization_p3_models_20261101_v1
 openalex-build-web-data verify data/artifacts/web/topic_explorer
 ```
 
+[Main runs](../data/README.md#main-runs) lists every run with its purpose and
+its command, including RQ5, the training expansion and the open-set run.
+
+The training expansion's interim JSONL is also no longer kept. It is not
+identical to the raw file, so `openalex-verify-ml-expansion` rebuilds it from
+the verified pages in a temporary folder and requires the recorded SHA-256.
+
+New runs also record where they came from: Git commit, uncommitted changes,
+Python and dependency versions, and source runs, under `provenance` in the
+manifest. See [src/README.md](../src/README.md#what-a-new-run-records), which
+also explains how to change code that published manifests pin by checksum.
+
 The model service validates its manifest and inference-code compatibility
 before loading trusted local `joblib`; an arbitrary external pickle/joblib is
 unsafe even if it has an internally consistent checksum. An authorized
@@ -79,8 +98,15 @@ source Markdown and figures; PDF rendering also requires LibreOffice and
 appropriate fonts. Inspect rendered pages, not just the source files. A
 localhost health check can use `curl --fail
 http://127.0.0.1:8501/_stcore/health` after starting Streamlit; health alone
-does not establish page-level or responsive UI correctness. Optional browser
-tests require the browser extra and `AI_TRENDS_RUN_BROWSER_TESTS=1`.
+does not establish page-level or responsive UI correctness. The browser tests do
+that for the main flows. They need Google Chrome and a running app:
+
+```bash
+python -m pip install -c constraints.txt -e ".[web,browser]" "pytest>=8,<9"
+AI_TRENDS_RUN_BROWSER_TESTS=1 python -m pytest -q tests/browser
+```
+
+CI runs them on every push, against an app started from the published artifacts.
 
 `.env` is only for authorized new OpenAlex requests. Never print or commit API
 keys. The [retention policy](history/repository_cleanup.md) explains which old runs

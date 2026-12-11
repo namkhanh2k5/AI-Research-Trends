@@ -14,6 +14,10 @@ The bundle contains:
 | `topic_catalogue.json` | The 14 OpenAlex topics the model can suggest |
 | `manifest.json` | SHA-256 of every file above and of the inference code |
 
+The pipeline was saved with scikit-learn 1.9.1. Install with
+[`-c constraints.txt`](../constraints.txt) to get that version; another one may
+load the file with a warning or predict differently.
+
 The app loads the model only after these checksums pass. The bundle is never
 modified. A quarterly retrain writes a new candidate under
 `data/application/model_refresh/` and switches to it only if it passes the

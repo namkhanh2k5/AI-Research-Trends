@@ -46,7 +46,17 @@ to 1 January, so that day is very large (46,247 works for 2026-01-01) and keeps
 growing all year. It gets its own cap of 60,000 works
 (`--year-start-max-records`), so the first run of a new year does not stop
 there. Every regular run also re-observes 1 January of the current year when
-its window does not include it (`--no-rescan-year-start` turns this off).
+its window does not include it (`--no-rescan-year-start` turns this off). That
+re-observation is kept in `pending_rescans.json`, apart from the covered date. If
+it fails after the regular windows were published, the sync is no longer due, but
+the next daily check still retries the pending day and nothing else.
+
+Before anything else, a check with `--execute` looks for a run that finished but
+was never published, because the process stopped between the two writes. It
+verifies that run and publishes it if the store has not changed since. If the
+published snapshot itself is damaged, the job exits with code 1, changes nothing
+and prints the runs that could replace it; see
+[snapshot states](09_web_application.md#snapshot-states).
 
 A long outage or a day above its cap stops and needs a reviewed manual
 backfill; the scheduler must never skip that date. Such a run keeps failing
@@ -162,7 +172,9 @@ openalex-refresh-model --rollback                              # previous candid
 
 `--promote` covers a candidate made without `--promote-on-pass` or a promotion
 that was interrupted; it still verifies the bundle and refuses one whose gates
-failed. `--rollback` re-activates the previously active candidate after
+failed. Refresh, promotion and rollback hold one lock (`.refresh.lock` in the
+model folder), so they cannot overlap; a second command reports that the folder is
+busy and exits with code 1 without changing anything. `--rollback` re-activates the previously active candidate after
 verifying it, or, when there is none, moves `active.json` aside (kept as
 `inactive_<time>.json`) so the website uses the frozen model. A damaged active
 bundle blocks neither command.
