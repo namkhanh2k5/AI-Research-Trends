@@ -13,7 +13,9 @@ import pandas as pd
 import pytest
 
 from ai_research_trends.analysis.figure_publication import publish_figures
-from ai_research_trends.analysis.report import publish_verified_report, render_report, render_verified_report
+from ai_research_trends.analysis.report import (
+    citation_tables_note, model_tables_note, publish_verified_report, render_report, render_verified_report,
+)
 from ai_research_trends.analysis.validation import verify_run
 
 
@@ -126,7 +128,40 @@ def test_run_copy_of_the_report_links_inside_the_run(require_lfs) -> None:
     assert "../../../docs/06_statistical_analysis_plan.md" in links
     assert all((RUN / link).resolve().is_file() for link in links), [
         link for link in links if not (RUN / link).resolve().is_file()]
-    assert text.replace("](figures/", "](../../figures/phase4/") == REPORT.read_text(encoding="utf-8")
+    # The published copy differs only in its figure links and its notes about the run's tables.
+    published = re.sub(r"\nTables: .*\n(?:\n> \*\*Correction to .*\n)?", "", REPORT.read_text(encoding="utf-8"))
+    assert text.replace("](figures/", "](../../figures/phase4/") == published
+
+
+def test_rq2_and_rq3_tables_are_linked_with_their_corrections() -> None:
+    """A reader who downloads a table from the report sees its known error right there."""
+    text = REPORT.read_text(encoding="utf-8")
+    rq2 = text[text.index("## 4. RQ2"):text.index("## 5. RQ3")]
+    rq3 = text[text.index("## 5. RQ3"):text.index("## 6. RQ4")]
+    for section, name in ((rq2, "fwci_descriptives.csv"), (rq3, "oa_model_diagnostics.csv")):
+        link = re.search(rf"\[{re.escape(name)}\]\(([^)]+)\)", section)
+        assert link and (REPORT.parent / link.group(1)).resolve() == RUN / name
+        assert f"**Correction to `{name}`.**" in section[link.end():]
+        assert "data/README.md#known-issues-in-retained-runs" in section
+    assert "## Known issues in retained runs" in (ROOT / "data/README.md").read_text(encoding="utf-8")
+    works = pd.read_csv(RUN / "citation_descriptives.csv").query("metric == 'cited_by_count'")
+    for group_by in ("publication_year", "primary_subfield_id"):
+        for row in works.loc[works.group_by.eq(group_by)].itertuples(index=False):
+            assert f"{row.group}: {row.n:,}" in rq2  # every sampled work has a citation count
+
+
+def test_a_run_with_correct_tables_gets_no_correction() -> None:
+    tables = {name: pd.read_csv(RUN / f"{name}.csv")
+              for name in ("fwci_descriptives", "analytical_subset_audit", "oa_model_diagnostics")}
+    assert "Correction" in "".join(citation_tables_note(tables, "run/") + model_tables_note(tables, "run/"))
+    fwci, audit = tables["fwci_descriptives"], tables["analytical_subset_audit"]
+    totals = audit.loc[audit.subset.eq("fwci_observed")].set_index(["group_by", "group"]).total_sample_works
+    for index, row in fwci.iterrows():
+        if row.group_by in ("publication_year", "primary_subfield_id"):
+            fwci.loc[index, "denominator"] = totals[row.group_by, row.group]
+    models = tables["oa_model_diagnostics"]
+    models["reference_year"] = models.reference_year.mask(models.model.eq("unadjusted_binary"), "not in model")
+    assert "Correction" not in "".join(citation_tables_note(tables, "run/") + model_tables_note(tables, "run/"))
 
 
 @pytest.mark.skipif(not (RUN / "manifest.json").is_file(), reason="local Phase 4 run is Git-ignored")

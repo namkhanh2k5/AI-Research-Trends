@@ -26,12 +26,69 @@ FIGURE_LINK_BASE = {
 }
 
 
+KNOWN_ISSUES = "[known issues](../../../data/README.md#known-issues-in-retained-runs)"
+
+
+def published_tables_base(run_name: str) -> str:
+    """Link from the published report's folder to a run's CSV tables."""
+    return f"../../../data/analysis/{run_name}/"
+
+
+def _links(base: str, *names: str) -> str:
+    return ", ".join(f"[{name}.csv]({base}{name}.csv)" for name in names)
+
+
+def citation_tables_note(t: dict[str, pd.DataFrame], base: str) -> list[str]:
+    """Links to the RQ2 tables, with a correction if the run's denominators are wrong.
+
+    Runs written before the fix repeat ``n`` as the ``denominator`` of the year and
+    subfield rows. The right values come from the same run's subset audit.
+    """
+    lines = ["", f"Tables: {_links(base, 'citation_descriptives', 'fwci_descriptives')}."]
+    grouped = ["publication_year", "primary_subfield_id"]
+    fwci, audit = t["fwci_descriptives"], t["analytical_subset_audit"]
+    stored = {(row.group_by, str(row.group)): int(row.denominator)
+              for row in fwci.loc[fwci.group_by.isin(grouped)].itertuples(index=False)}
+    observed = audit.loc[audit.subset.eq("fwci_observed") & audit.group_by.isin(grouped)]
+    correct = {(row.group_by, str(row.group)): int(row.total_sample_works)
+               for row in observed.itertuples(index=False)}
+    wrong = {key: value for key, value in correct.items() if stored.get(key) != value}
+    if wrong:
+        values = "; ".join(f"{'subfield ' if group_by == 'primary_subfield_id' else ''}{group}: {value:,}"
+                           for (group_by, group), value in wrong.items())
+        lines += ["", "> **Correction to `fwci_descriptives.csv`.** In these rows the `denominator` column repeats "
+                  f"`n` instead of counting every sampled work in the group. Use these values: {values}. They come "
+                  f"from {_links(base, 'analytical_subset_audit')}; see {KNOWN_ISSUES}. Nothing in this report uses "
+                  "the wrong column."]
+    return lines
+
+
+def model_tables_note(t: dict[str, pd.DataFrame], base: str) -> list[str]:
+    """Links to the RQ3 tables, with a correction if the run's reference labels are wrong."""
+    lines = ["", "Tables: " + _links(base, "oa_descriptives", "oa_binary_descriptives", "oa_regression_results",
+                                     "oa_model_diagnostics") + "."]
+    models = t["oa_model_diagnostics"].set_index("model")
+    if models.at["unadjusted_binary", "reference_year"] != "not in model":
+        lines += ["", "> **Correction to `oa_model_diagnostics.csv`.** Some reference labels are wrong. "
+                  "`unadjusted_binary` has no year, work-type or subfield terms, so its `reference_year`, "
+                  "`reference_work_type` and `reference_subfield` should read \"not in model\". "
+                  "`adjusted_status_age` uses age instead of year, so its `reference_year` should read "
+                  f"\"age continuous\". Every number in the file is right; see {KNOWN_ISSUES}."]
+    return lines
+
+
 def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
                   population_total: int, processed_hash: str, seed: int,
-                  location: str = "published") -> str:
-    """Render the report for its ``location``: ``published`` or ``run`` (the copy inside the run)."""
+                  location: str = "published", tables_base: str | None = None) -> str:
+    """Render the report for its ``location``: ``published`` or ``run`` (the copy inside the run).
+
+    ``tables_base`` is the link to the folder with the CSV tables; only the published
+    copy needs it, because the run's own copy lies next to them.
+    """
     if location not in FIGURE_LINK_BASE:
         raise ValueError(f"Unknown report location: {location}")
+    if (tables_base is None) == (location == "published"):
+        raise ValueError("The published report, and only that copy, needs a link to the run's tables")
     growth = t["publication_trends"].sort_values("year")
     native = t["native_topic_trends"]
     emerging = t["emerging_topic_sample_trends"]
@@ -114,6 +171,7 @@ def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
         "", "FWCI already incorporates OpenAlex field/time normalization, but these are still overlapping, selected and sometimes small complete-case samples—not independently sampled categories. In particular, a small RAG group does not justify a strong comparative-impact claim. Publication-year and work-type citation/FWCI breakdowns are retained in the machine-readable tables.",
         f"At the common observation snapshot, publication age and observed citations have Spearman ρ={_number(age_test.statistic, 3)}, n={int(age_test.n):,}, p={age_test.p_value:.3g}. This is an exploratory conditional-sample association; greater exposure time is one plausible contributor, not a full explanation or causal estimate.",
         f"FWCI complete cases: {int(whole_fwci['n']):,}/{len(t['works']):,} works; median {_number(whole_fwci['median'])}, mean {_number(whole_fwci['mean'])}. Every sampled preprint lacks FWCI; article/review-only results cannot represent preprint impact. FWCI is normalized citation impact, not scientific quality. Supporting RQ2 sample figures: [publication cohorts](figures/phase4/rq2_citations_by_year.png), [FWCI distribution](figures/phase4/rq2_fwci_distribution.png), [FWCI by subfield](figures/phase4/rq2_fwci_by_subfield.png), [citation age](figures/phase4/rq2_citation_age.png), [work type](figures/phase4/rq2_citations_by_type.png).",
+        *(citation_tables_note(t, tables_base) if tables_base else []),
         "", "## 5. RQ3 — Open Access and citation association", "",
         "| OA status | Sample n | Median citations | Mean citations | FWCI-available n |", "|---|---:|---:|---:|---:|",
     ]
@@ -157,6 +215,7 @@ def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
         "", f"The raw binary comparison groups all OA statuses and suggests a lower observed log-citation outcome for combined OA. The adjusted model separates statuses and accounts for publication year, work type and primary subfield; these groups have different year/type compositions. In particular, **{int(green_preprints):,} of {int(oa.loc[oa.oa_status == 'green', 'n'].iloc[0]):,}** Green-OA works are preprints, and all {int(t['works'].work_type.eq('preprint').sum()):,} sampled preprints lack FWCI. The two coefficients describe different contrasts, not a causal sign reversal. Unmeasured confounding, selection effects and model misspecification remain possible. Within-year summaries and all model terms are in the CSV outputs.",
         f"The primary design matrix has rank {int(diagnostics.loc[diagnostics.model == 'adjusted_status_year', 'rank'].iloc[0])}/{int(diagnostics.loc[diagnostics.model == 'adjusted_status_year', 'parameters'].iloc[0])}; condition number {_number(diagnostics.loc[diagnostics.model == 'adjusted_status_year', 'condition_number'].iloc[0])}. Age-sensitivity complete cases: {int(age_model.complete_cases):,}. Observed citation-count variance/mean is {_number(diagnostics.loc[diagnostics.model == 'adjusted_status_year', 'count_variance_to_mean'].iloc[0])}; an unadjusted Poisson model would therefore be inappropriate. No unsupported exposure offset is applied. HC3 protects standard errors against heteroskedasticity but does not solve unmeasured confounding or model misspecification.",
         "", "Supporting RQ3 sample figures: [OA citation distributions](figures/phase4/rq3_citations_by_oa.png), [descriptive medians](figures/phase4/rq3_median_citations_oa.png), [FWCI-observed subset](figures/phase4/rq3_fwci_by_oa.png).",
+        *(model_tables_note(t, tables_base) if tables_base else []),
         "", "## 6. RQ4 — Collaboration networks", "",
         f"Mean authorship positions per work: {_number(collab.mean_authorships)} (median {_number(collab.median_authorships)}). Observed institution and country affiliations appear on {int(collab.institution_affiliation_available):,} and {int(collab.country_affiliation_available):,} of 12,000 works, respectively. Work-level observed institution counts: {int(collab.zero_observed_institutions):,} zero, {int(collab.single_observed_institution):,} single, {int(collab.multi_observed_institution):,} multi. Observed country counts: {int(collab.zero_observed_countries):,} zero, {int(collab.single_observed_country):,} single, {int(collab.multi_observed_country):,} multi. These observed-count bins do not replace the stricter tri-state collaboration flags.",
         f"International co-affiliation: {int(collab.international_true):,} true, {int(collab.international_false):,} known false, and {int(collab.international_unknown):,} unknown (all out of 12,000). Among {int(collab.international_known_denominator):,} known statuses, {_number(collab.international_rate_known_percent)}% are international. Unknown is never recoded as domestic.",
@@ -210,6 +269,7 @@ def render_verified_report(analysis_dir: Path, *, location: str = "published") -
             manifest["inputs"]["phase3_manifest"]["path"], analysis_dir
         )),
         seed=manifest["seed"], location=location,
+        tables_base=published_tables_base(analysis_dir.resolve().name) if location == "published" else None,
     )
     return content
 

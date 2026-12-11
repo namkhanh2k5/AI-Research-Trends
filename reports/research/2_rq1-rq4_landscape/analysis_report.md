@@ -80,6 +80,10 @@ FWCI already incorporates OpenAlex field/time normalization, but these are still
 At the common observation snapshot, publication age and observed citations have Spearman ρ=0.297, n=12,000, p=2e-242. This is an exploratory conditional-sample association; greater exposure time is one plausible contributor, not a full explanation or causal estimate.
 FWCI complete cases: 9,322/12,000 works; median 0.32, mean 1.13. Every sampled preprint lacks FWCI; article/review-only results cannot represent preprint impact. FWCI is normalized citation impact, not scientific quality. Supporting RQ2 sample figures: [publication cohorts](../../figures/phase4/rq2_citations_by_year.png), [FWCI distribution](../../figures/phase4/rq2_fwci_distribution.png), [FWCI by subfield](../../figures/phase4/rq2_fwci_by_subfield.png), [citation age](../../figures/phase4/rq2_citation_age.png), [work type](../../figures/phase4/rq2_citations_by_type.png).
 
+Tables: [citation_descriptives.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/citation_descriptives.csv), [fwci_descriptives.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/fwci_descriptives.csv).
+
+> **Correction to `fwci_descriptives.csv`.** In these rows the `denominator` column repeats `n` instead of counting every sampled work in the group. Use these values: 2020: 1,607; 2021: 1,650; 2022: 1,615; 2023: 1,865; 2024: 2,287; 2025: 2,976; subfield 1702: 7,615; subfield 1707: 4,385. They come from [analytical_subset_audit.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/analytical_subset_audit.csv); see [known issues](../../../data/README.md#known-issues-in-retained-runs). Nothing in this report uses the wrong column.
+
 ## 5. RQ3 — Open Access and citation association
 
 | OA status | Sample n | Median citations | Mean citations | FWCI-available n |
@@ -130,6 +134,10 @@ The raw binary comparison groups all OA statuses and suggests a lower observed l
 The primary design matrix has rank 14/14; condition number 18.07. Age-sensitivity complete cases: 12,000. Observed citation-count variance/mean is 409.77; an unadjusted Poisson model would therefore be inappropriate. No unsupported exposure offset is applied. HC3 protects standard errors against heteroskedasticity but does not solve unmeasured confounding or model misspecification.
 
 Supporting RQ3 sample figures: [OA citation distributions](../../figures/phase4/rq3_citations_by_oa.png), [descriptive medians](../../figures/phase4/rq3_median_citations_oa.png), [FWCI-observed subset](../../figures/phase4/rq3_fwci_by_oa.png).
+
+Tables: [oa_descriptives.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/oa_descriptives.csv), [oa_binary_descriptives.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/oa_binary_descriptives.csv), [oa_regression_results.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/oa_regression_results.csv), [oa_model_diagnostics.csv](../../../data/analysis/phase4_stratified_20261019T155909Z_v3/oa_model_diagnostics.csv).
+
+> **Correction to `oa_model_diagnostics.csv`.** Some reference labels are wrong. `unadjusted_binary` has no year, work-type or subfield terms, so its `reference_year`, `reference_work_type` and `reference_subfield` should read "not in model". `adjusted_status_age` uses age instead of year, so its `reference_year` should read "age continuous". Every number in the file is right; see [known issues](../../../data/README.md#known-issues-in-retained-runs).
 
 ## 6. RQ4 — Collaboration networks
 

@@ -16,7 +16,7 @@ from ai_research_trends.analysis.descriptive import analytical_subset_audit, mis
 from ai_research_trends.analysis.load_data import load_verified_tables
 from ai_research_trends.analysis.open_access_analysis import oa_binary_descriptives, oa_descriptives, oa_models
 from ai_research_trends.analysis.publication_trends import emerging_sample_trends, population_and_native_trends
-from ai_research_trends.analysis.report import render_report
+from ai_research_trends.analysis.report import published_tables_base, render_report
 from ai_research_trends.analysis.validation import validate_analytical_results, verify_run
 from ai_research_trends.analysis.visualization import make_figures
 from ai_research_trends.preprocessing.validate_tables import file_sha256
@@ -151,7 +151,9 @@ def analyze(
         temporary_report = report_path.with_suffix(report_path.suffix + ".part")
         # The published copy links to reports/figures/phase4/, not to the run's figures/.
         temporary_report.write_text(render_report({**results, "works": works}, **report_inputs,
-                                                  location="published"), encoding="utf-8")
+                                                  location="published",
+                                                  tables_base=published_tables_base(output_dir.resolve().name)),
+                                    encoding="utf-8")
         temporary_report.replace(report_path)
     return manifest
 
