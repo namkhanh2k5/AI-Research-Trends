@@ -5,13 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
-import tempfile
 from pathlib import Path
 
 import pandas as pd
 
 from ai_research_trends.artifact_paths import resolve_manifest_input
+from ai_research_trends.file_io import atomic_write_bytes, file_sha256
 
 
 def _number(value: float, digits: int = 2) -> str:
@@ -196,7 +195,6 @@ def render_report(t: dict[str, pd.DataFrame], *, run_id: str, observed_at: str,
 def render_verified_report(analysis_dir: Path, *, location: str = "published") -> str:
     """Render the report for ``location`` from a verified run's stored results."""
     from ai_research_trends.analysis.validation import verify_run
-    from ai_research_trends.preprocessing.validate_tables import file_sha256
 
     verify_run(analysis_dir)
     manifest = json.loads((analysis_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -221,17 +219,7 @@ def publish_verified_report(analysis_dir: Path, output: Path) -> str:
     if output.resolve().is_relative_to(analysis_dir.resolve()):
         raise ValueError("Refusing to overwrite a completed Phase 4 analytical run")
     content = render_verified_report(analysis_dir)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(prefix=".phase4_report_", dir=output.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(content)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary_name, output)
-    finally:
-        if os.path.exists(temporary_name):
-            os.unlink(temporary_name)
+    atomic_write_bytes(output, content.encode("utf-8"))
     return content
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from collections import Counter
@@ -19,6 +18,9 @@ from ai_research_trends.crawling.plan_stratified_sample import validate_sampling
 from ai_research_trends.preprocessing.normalize_population import normalize_population
 from ai_research_trends.preprocessing.schemas import KEYS, SCHEMAS
 from ai_research_trends.artifact_paths import resolve_manifest_input
+# Scripts whose own SHA-256 is recorded in published manifests import file_sha256
+# from this module, so the name stays available here. New code uses file_io.
+from ai_research_trends.file_io import file_sha256
 
 
 class ProcessedValidationError(ValueError):
@@ -31,14 +33,6 @@ def expected_collaboration_flag(unique_count: int, complete_coverage: bool) -> b
     if unique_count == 1 and complete_coverage:
         return False
     return None
-
-
-def file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def verified_processing_source(label: str, source: dict[str, Any],

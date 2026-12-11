@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import math
 from pathlib import Path
@@ -14,6 +13,7 @@ from ai_research_trends.crawling.openalex_client import (
     validate_sample_page,
 )
 from ai_research_trends.artifact_paths import resolve_manifest_input, repository_root
+from ai_research_trends.file_io import file_sha256
 
 
 class CollectionVerificationError(RuntimeError):
@@ -28,14 +28,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _file_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def _require_file(path: Path, label: str) -> None:
     if not path.is_file():
         raise CollectionVerificationError(f"Missing {label}: {path}")
@@ -44,7 +36,7 @@ def _require_file(path: Path, label: str) -> None:
 def _verify_digest(path: Path, expected: Any, label: str) -> str:
     if not isinstance(expected, str) or len(expected) != 64:
         raise CollectionVerificationError(f"Manifest lacks a valid SHA-256 for {label}")
-    actual = _file_sha256(path)
+    actual = file_sha256(path)
     if actual != expected:
         raise CollectionVerificationError(
             f"SHA-256 mismatch for {label}: expected {expected}, found {actual}"

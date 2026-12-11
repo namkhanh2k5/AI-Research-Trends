@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from ai_research_trends.web.restore_artifacts import restore_package, sha256, verify_package
+from ai_research_trends.file_io import file_sha256 as sha256
+from ai_research_trends.web.restore_artifacts import restore_package, verify_package
 
 
 def package(tmp_path, kind="web"):

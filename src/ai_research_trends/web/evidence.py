@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from pathlib import Path
+
+from ai_research_trends.file_io import file_sha256
 
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "reports/web_app/research_evidence.json"
@@ -30,7 +31,7 @@ def verify_available_sources(evidence: dict, root: Path = ROOT) -> dict[str, boo
         item = evidence[name]
         source = root / item["source"]
         if source.is_file():
-            actual = hashlib.sha256(source.read_bytes()).hexdigest()
+            actual = file_sha256(source)
             if actual != item["source_sha256"]:
                 raise ValueError(f"Published evidence source checksum mismatch: {name}")
             results[name] = True

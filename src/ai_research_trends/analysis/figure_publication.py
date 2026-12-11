@@ -12,7 +12,7 @@ from pathlib import Path
 import pandas as pd
 
 from ai_research_trends.analysis.validation import verify_run
-from ai_research_trends.preprocessing.validate_tables import file_sha256
+from ai_research_trends.file_io import atomic_write_bytes, file_sha256
 
 
 def publish_figures(analysis_dir: Path, published_dir: Path, manifest_path: Path) -> dict:
@@ -72,16 +72,7 @@ def publish_figures(analysis_dir: Path, published_dir: Path, manifest_path: Path
         if manifest_path.read_text(encoding="utf-8") != payload:
             raise ValueError(f"Existing publication manifest differs: {manifest_path}")
     else:
-        fd, temporary_name = tempfile.mkstemp(prefix=".phase4_publication_", dir=manifest_path.parent)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as output:
-                output.write(payload)
-                output.flush()
-                os.fsync(output.fileno())
-            os.replace(temporary_name, manifest_path)
-        finally:
-            if os.path.exists(temporary_name):
-                os.unlink(temporary_name)
+        atomic_write_bytes(manifest_path, payload.encode("utf-8"))
     return publication
 
 

@@ -7,19 +7,12 @@ It deliberately refuses to overwrite an existing destination.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import shutil
 import tempfile
 from pathlib import Path, PurePosixPath
 
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+from ai_research_trends.file_io import file_sha256
 
 
 def verify_package(source: Path, kind: str) -> tuple[dict[str, dict[str, object]], str]:
@@ -40,9 +33,9 @@ def verify_package(source: Path, kind: str) -> tuple[dict[str, dict[str, object]
         path = source.joinpath(*rel.parts)
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(source):
             raise ValueError(f"Missing or unsafe artifact file: {name}")
-        if path.stat().st_size != expected.get("bytes") or sha256(path) != expected.get("sha256"):
+        if path.stat().st_size != expected.get("bytes") or file_sha256(path) != expected.get("sha256"):
             raise ValueError(f"Artifact checksum/size mismatch: {name}")
-    return files, sha256(manifest_path)
+    return files, file_sha256(manifest_path)
 
 
 def restore_package(source: Path, destination: Path, kind: str, *, execute: bool = False) -> dict[str, object]:
