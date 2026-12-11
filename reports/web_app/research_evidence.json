@@ -35,7 +35,7 @@
     "final_2025_test": "EVALUATED_ONCE"
   },
   "reference_context": {
-    "source": "data/analysis/phase5_reassessment_20261028_v1/pool_comparison.csv",
+    "source": "data/analysis/phase5_reassessment_20261028_v2/pool_comparison.csv",
     "source_sha256": "cc966e121fcf16022cec047a5bbed6e3609207be139241ecb27730e3bcd1c7ab",
     "original_sample_works": 12000,
     "reference_edges": 289110,

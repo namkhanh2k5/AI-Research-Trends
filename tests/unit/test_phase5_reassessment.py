@@ -207,7 +207,7 @@ def test_reassessment_report_figure_is_published_and_source_verified() -> None:
     assert links == ["../../figures/phase5/pool_saturation_2023.png"]
     published = report.parent / links[0]
     assert published.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    local = ROOT / "data/analysis/phase5_reassessment_20261028_v1/pool_saturation_2023.png"
+    local = ROOT / "data/analysis/phase5_reassessment_20261028_v2/pool_saturation_2023.png"
     if local.is_file():
         assert file_sha256(published) == file_sha256(local)
 

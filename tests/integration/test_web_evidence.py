@@ -5,6 +5,7 @@ import json
 import pandas as pd
 import pytest
 
+from ai_research_trends.file_io import file_sha256
 from ai_research_trends.web.evidence import ROOT, load_published_evidence, verify_available_sources
 
 
@@ -29,6 +30,15 @@ def test_published_2025_values_match_single_run_result():
     assert evidence["auroc"] == result["open_set"]["auroc_in_vs_out"]
     registry = json.loads((ROOT / "data/analysis/finalization_p3_final_test_registry.json").read_text())
     assert registry["status"] == "complete" and registry["result_sha256"] == evidence["source_sha256"]
+
+
+def test_stored_2025_result_files_are_unchanged(require_lfs):
+    run = ROOT / "data/analysis/finalization_p3_final_test_2025_v1"
+    require_lfs(run / "predictions.parquet")
+    result = json.loads((run / "result.json").read_text())
+    assert set(result["files_sha256"]) == {path.name for path in run.iterdir()} - {"result.json"}
+    for name, expected in result["files_sha256"].items():
+        assert file_sha256(run / name) == expected, name
 
 
 def test_published_model_values_match_local_originals_when_available():
