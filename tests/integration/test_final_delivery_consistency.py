@@ -30,7 +30,18 @@ def test_expanded_editable_deliverables_have_numbered_evidence():
     assert len(figure_captions) == len(source_figures) >= 12
     assert [int(re.match(r"Hình (\d+)", caption).group(1)) for caption in figure_captions] == list(range(1, len(source_figures) + 1))
     assert len(table_captions) >= 4
-    assert len(Presentation(ROOT / "deliverables/presentation/FINAL_PRESENTATION.pptx").slides) == 15
+    assert len(Presentation(ROOT / "deliverables/presentation/FINAL_PRESENTATION.pptx").slides) == 16
+
+
+def test_slides_and_demo_script_follow_the_thesis_topic_example():
+    from pptx import Presentation
+
+    slides = Presentation(ROOT / "deliverables/presentation/FINAL_PRESENTATION.pptx").slides
+    text = "\n".join(shape.text_frame.text for slide in slides for shape in slide.shapes if shape.has_text_frame)
+    script = (ROOT / "deliverables/presentation/DEMO_SCRIPT.md").read_text()
+    for content in (text, script):
+        assert "u não" in content and "MRI" in content and "2026" in content
+        assert "466" in content and "29" in content and "CSV" in content
 
 
 def test_report_development_metrics_and_test_status():

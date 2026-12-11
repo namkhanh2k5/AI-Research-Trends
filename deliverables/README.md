@@ -11,12 +11,18 @@ The final course submission.
 | [presentation/figures/](presentation/figures/) | App screenshots used in the slides |
 | [generate.py](generate.py) | Rebuilds the DOCX and PPTX (and PDFs, if LibreOffice is installed) from the tracked sources |
 
+The slides and the demo script follow one example: a thesis on segmenting brain
+tumours in MRI scans, from reading about the topic to saving three papers. They
+were updated on 2026-12-11.
+
 Rebuild from the repository root:
 
 ```bash
-python deliverables/generate.py
+python deliverables/generate.py                 # everything
+python deliverables/generate.py --only slides   # leave the report as submitted
 ```
 
-The PDF, DOCX and PPTX files were rendered at submission time, so their
+The report describes the project as submitted: the app then had six pages and no
+reading list. Its PDF and DOCX were rendered at submission time, so their
 reference lists cite the repository paths of that time. The Markdown report
 uses the same reference numbers with the current paths.
