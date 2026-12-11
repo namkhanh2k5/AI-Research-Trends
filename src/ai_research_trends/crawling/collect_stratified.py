@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -544,6 +545,320 @@ def _probe_resume_consistency(
     _write_json_atomic(manifest_path, manifest)
 
 
+@dataclass
+class _Run:
+    """One collection run on disk; ``manifest`` is the live copy of its manifest file."""
+
+    manifest: dict[str, Any]
+    manifest_path: Path
+    run_dir: Path
+    interim_dir: Path
+    per_page: int
+
+    def save(self) -> None:
+        _write_json_atomic(self.manifest_path, self.manifest)
+
+
+def _separate_roots(raw_root: str | Path, interim_root: str | Path) -> tuple[Path, Path]:
+    raw, interim = Path(raw_root).resolve(), Path(interim_root).resolve()
+    if raw == interim or raw.is_relative_to(interim) or interim.is_relative_to(raw):
+        raise ValueError("Raw and interim roots must be separate, non-nested directories")
+    raw.mkdir(parents=True, exist_ok=True)
+    interim.mkdir(parents=True, exist_ok=True)
+    return raw, interim
+
+
+def _start_run(
+    *,
+    plan: dict[str, Any],
+    strata: list[dict[str, Any]],
+    config: dict[str, Any],
+    client: OpenAlexClient,
+    raw_root: Path,
+    interim_root: Path,
+    base_seed: int,
+    per_page: int,
+    plan_digest: str,
+    config_digest: str,
+) -> _Run:
+    """Create a new run folder and its first manifest, with every stratum pending."""
+    run_id = datetime.now(timezone.utc).strftime("stratified_%Y%m%dT%H%M%SZ")
+    run_dir = raw_root / run_id
+    interim_dir = interim_root / run_id
+    run_dir.mkdir(parents=True, exist_ok=False)
+    interim_dir.mkdir(parents=True, exist_ok=False)
+    manifest = {
+        "schema_version": 2,
+        "run_id": run_id,
+        "created_at_utc": utc_now(),
+        "status": "running",
+        "complete": False,
+        "endpoint": f"{client.base_url}/works",
+        "plan_sha256": plan_digest,
+        "config_sha256": config_digest,
+        "base_seed": base_seed,
+        "per_page": per_page,
+        "requested_records": plan["allocated_sample_size"],
+        "sampling_semantics": (
+            "OpenAlex documents sample as random and seed as reproducible. Uniform "
+            "within-stratum inclusion and stability across database updates are not "
+            "established API guarantees; recorded weights are therefore nominal."
+        ),
+        "strata": [
+            {
+                **row,
+                "seed": base_seed + int(row["publication_year"]),
+                "filter": build_year_stratum_filter(
+                    config["study"], int(row["publication_year"])
+                ),
+                "status": "pending",
+                "pages": [],
+            }
+            for row in strata
+        ],
+    }
+    _ensure_diagnostics(manifest)
+    run = _Run(manifest, run_dir / "manifest.json", run_dir, interim_dir, per_page)
+    run.save()
+    return run
+
+
+def _restore_run(
+    *,
+    resume_manifest: str | Path,
+    raw_root: Path,
+    interim_root: Path,
+    base_seed: int,
+    per_page: int,
+    plan_digest: str,
+    config_digest: str,
+) -> _Run:
+    """Reopen an unfinished run, only with the settings it was started with."""
+    manifest_path = _safe_resume_manifest(resume_manifest, raw_root)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("complete") is True or manifest.get("status") == "complete":
+        raise ValueError(
+            "Completed collection runs are immutable and cannot be resumed; "
+            "use openalex-verify-collection for read-only validation"
+        )
+    if manifest.get("plan_sha256") != plan_digest:
+        raise ValueError("Resume plan checksum does not match the original run")
+    if manifest.get("config_sha256") != config_digest:
+        raise ValueError("Resume config checksum does not match the original run")
+    if manifest.get("base_seed") != base_seed or manifest.get("per_page") != per_page:
+        raise ValueError("Resume seed and per-page settings must match the original run")
+    interim_dir = interim_root / manifest["run_id"]
+    interim_dir.mkdir(parents=True, exist_ok=True)
+    manifest.update({"status": "running", "complete": False, "resumed_at_utc": utc_now()})
+    manifest.pop("error", None)
+    manifest.pop("error_type", None)
+    _ensure_diagnostics(manifest)["run_complete"] = False
+    run = _Run(manifest, manifest_path, manifest_path.parent, interim_dir, per_page)
+    run.save()
+    return run
+
+
+def _page_totals(manifest: dict[str, Any]) -> dict[str, int]:
+    """Checkpointed page count and raw bytes over all strata."""
+    pages = [page for stratum in manifest["strata"] for page in stratum.get("pages", [])]
+    return {
+        "pages_checkpointed": len(pages),
+        "raw_page_bytes": sum(int(page.get("raw_bytes", 0)) for page in pages),
+    }
+
+
+def _page_bytes(
+    run: _Run,
+    stratum: dict[str, Any],
+    page_number: int,
+    raw_path: Path,
+    entry: dict[str, Any] | None,
+    client: OpenAlexClient,
+) -> tuple[bytes, dict[str, Any]]:
+    """Return a page's raw bytes and JSON: from its checkpoint, or fetched and stored."""
+    if entry:
+        raw_bytes = raw_path.read_bytes()
+        if _sha256(raw_bytes) != entry["sha256"]:
+            raise OpenAlexError(f"Checkpoint checksum mismatch for {raw_path}")
+        return raw_bytes, json.loads(raw_bytes)
+    if raw_path.exists():
+        raise OpenAlexError(
+            f"Unregistered raw page remained after orphan reconciliation: {raw_path}"
+        )
+    response = _request_with_diagnostics(
+        client=client,
+        params={
+            "filter": stratum["filter"],
+            "sample": int(stratum["sample_size"]),
+            "seed": stratum["seed"],
+            "per_page": run.per_page,
+            "page": page_number,
+        },
+        manifest=run.manifest,
+        manifest_path=run.manifest_path,
+        context={
+            "request_role": "sample_page",
+            "publication_year": int(stratum["publication_year"]),
+            "page_number": page_number,
+        },
+    )
+    _write_bytes_atomic(raw_path, response.content)
+    _refresh_disk_diagnostics(run.manifest, run.run_dir)
+    return response.content, json.loads(response.content)
+
+
+def _collect_page(
+    run: _Run,
+    stratum: dict[str, Any],
+    page_number: int,
+    entry: dict[str, Any] | None,
+    *,
+    client: OpenAlexClient,
+    study: dict[str, Any],
+    seen_ids: set[str],
+) -> list[dict[str, Any]]:
+    """Validate one page and checkpoint it, or recheck it against its checkpoint."""
+    year = int(stratum["publication_year"])
+    raw_path = run.run_dir / f"year_{year}" / f"page_{page_number:04d}.json"
+    raw_bytes, payload = _page_bytes(run, stratum, page_number, raw_path, entry, client)
+    envelope = validate_sample_page(
+        payload,
+        requested_records=int(stratum["sample_size"]),
+        page_number=page_number,
+        per_page=run.per_page,
+    )
+    page_ids = _validate_page_records(
+        envelope.results,
+        year=year,
+        study=study,
+        seen_ids=seen_ids,
+        diagnostics=_ensure_diagnostics(run.manifest),
+    )
+    if entry:
+        recorded_ids = entry.get("work_ids")
+        if recorded_ids is not None and recorded_ids != page_ids:
+            raise OpenAlexError(
+                f"Checkpoint Work ID manifest mismatch for year {year}, page {page_number}"
+            )
+        entry.setdefault("work_ids", page_ids)
+        entry.setdefault("raw_bytes", len(raw_bytes))
+        return envelope.results
+    stratum["pages"].append(
+        {
+            "page_number": page_number,
+            "path": str(raw_path),
+            "sha256": _sha256(raw_bytes),
+            "raw_bytes": len(raw_bytes),
+            "result_count": len(envelope.results),
+            "work_ids": page_ids,
+            "checkpointed_at_utc": utc_now(),
+            "source": "api",
+        }
+    )
+    _ensure_diagnostics(run.manifest).update(_page_totals(run.manifest))
+    run.save()
+    return envelope.results
+
+
+def _collect_strata(
+    run: _Run, *, client: OpenAlexClient, study: dict[str, Any], seen_ids: set[str]
+) -> list[dict[str, Any]]:
+    """Collect every planned page in order, reusing pages that are already checkpointed."""
+    records: list[dict[str, Any]] = []
+    for stratum in run.manifest["strata"]:
+        requested = int(stratum["sample_size"])
+        (run.run_dir / f"year_{int(stratum['publication_year'])}").mkdir(
+            parents=True, exist_ok=True
+        )
+        by_page = {int(page["page_number"]): page for page in stratum["pages"]}
+        for page_number in range(1, math.ceil(requested / run.per_page) + 1):
+            records.extend(
+                _collect_page(
+                    run,
+                    stratum,
+                    page_number,
+                    by_page.get(page_number),
+                    client=client,
+                    study=study,
+                    seen_ids=seen_ids,
+                )
+            )
+        stratum["status"] = "complete"
+        stratum["collected_records"] = requested
+        run.save()
+    return records
+
+
+def _finish_run(run: _Run, records: list[dict[str, Any]], seen_ids: set[str]) -> None:
+    """Write both JSONL copies and the final manifest once the planned total is reached."""
+    manifest = run.manifest
+    expected_total = int(manifest["requested_records"])
+    if len(records) != expected_total or len(seen_ids) != expected_total:
+        raise OpenAlexError(
+            f"Collected {len(records)} records ({len(seen_ids)} unique); "
+            f"expected {expected_total}"
+        )
+    raw_jsonl = run.run_dir / "works.jsonl"
+    interim_jsonl = run.interim_dir / "works.jsonl"
+    _write_jsonl_atomic(raw_jsonl, records)
+    _write_jsonl_atomic(interim_jsonl, records)
+    manifest.update(
+        {
+            "status": "complete",
+            "complete": True,
+            "completed_at_utc": utc_now(),
+            "raw_records": len(records),
+            "unique_work_ids": len(seen_ids),
+            "raw_jsonl": str(raw_jsonl),
+            "raw_jsonl_sha256": _sha256(raw_jsonl.read_bytes()),
+            "interim_jsonl": str(interim_jsonl),
+            "interim_jsonl_sha256": _sha256(interim_jsonl.read_bytes()),
+        }
+    )
+    diagnostics = _ensure_diagnostics(manifest)
+    _refresh_disk_diagnostics(manifest, run.run_dir)
+    diagnostics.update(
+        {
+            **_page_totals(manifest),
+            "retrieved_work_id_count": len(seen_ids),
+            "retrieved_work_ids_sha256": _sha256("\n".join(_work_ids(records)).encode()),
+            "raw_jsonl_bytes": raw_jsonl.stat().st_size,
+            "interim_jsonl_bytes": interim_jsonl.stat().st_size,
+            "duplicate_check": {
+                **diagnostics["duplicate_check"],
+                "unique_work_ids": len(seen_ids),
+                "passed": diagnostics["duplicate_check"]["duplicate_work_ids_detected"] == 0,
+            },
+            "run_complete": True,
+        }
+    )
+    diagnostics["total_bytes_written"] = (
+        diagnostics["raw_page_bytes_on_disk"]
+        + diagnostics["resume_probe_bytes"]
+        + diagnostics["raw_jsonl_bytes"]
+        + diagnostics["interim_jsonl_bytes"]
+    )
+    run.save()
+
+
+def _record_failure(run: _Run, exc: Exception) -> None:
+    """Keep the evidence of a stopped run so that it can be inspected and resumed."""
+    manifest = run.manifest
+    error = {"error_type": type(exc).__name__, "error": str(exc)}
+    diagnostics = _ensure_diagnostics(manifest)
+    for attempt in manifest.get("resume_verification_attempts", []):
+        if attempt.get("status") == "running":
+            attempt.update({"status": "failed", "finished_at_utc": utc_now(), **error})
+    _refresh_disk_diagnostics(manifest, run.run_dir)
+    diagnostics["run_complete"] = False
+    diagnostics["pages_checkpointed"] = _page_totals(manifest)["pages_checkpointed"]
+    diagnostics["run_failures"].append({"failed_at_utc": utc_now(), **error})
+    manifest.update(
+        {"status": "failed", "complete": False, "failed_at_utc": utc_now(), **error}
+    )
+    run.save()
+
+
 def collect_stratified_sample(
     *,
     plan: dict[str, Any],
@@ -563,290 +878,44 @@ def collect_stratified_sample(
         raise ValueError("per_page must be between 1 and 100")
     if resume_verify not in RESUME_VERIFICATION_MODES:
         raise ValueError(f"resume_verify must be one of {RESUME_VERIFICATION_MODES}")
-    raw_root_path = Path(raw_root).resolve()
-    interim_root_path = Path(interim_root).resolve()
-    if (
-        raw_root_path == interim_root_path
-        or raw_root_path.is_relative_to(interim_root_path)
-        or interim_root_path.is_relative_to(raw_root_path)
-    ):
-        raise ValueError("Raw and interim roots must be separate, non-nested directories")
-    raw_root_path.mkdir(parents=True, exist_ok=True)
-    interim_root_path.mkdir(parents=True, exist_ok=True)
-
-    plan_digest = plan_sha256 or _canonical_hash(plan)
-    config_digest = _canonical_hash(config)
+    raw, interim = _separate_roots(raw_root, interim_root)
+    settings = {
+        "raw_root": raw,
+        "interim_root": interim,
+        "base_seed": base_seed,
+        "per_page": per_page,
+        "plan_digest": plan_sha256 or _canonical_hash(plan),
+        "config_digest": _canonical_hash(config),
+    }
     if resume_manifest:
-        manifest_path = _safe_resume_manifest(resume_manifest, raw_root_path)
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if manifest.get("complete") is True or manifest.get("status") == "complete":
-            raise ValueError(
-                "Completed collection runs are immutable and cannot be resumed; "
-                "use openalex-verify-collection for read-only validation"
-            )
-        if manifest.get("plan_sha256") != plan_digest:
-            raise ValueError("Resume plan checksum does not match the original run")
-        if manifest.get("config_sha256") != config_digest:
-            raise ValueError("Resume config checksum does not match the original run")
-        if manifest.get("base_seed") != base_seed or manifest.get("per_page") != per_page:
-            raise ValueError("Resume seed and per-page settings must match the original run")
-        run_dir = manifest_path.parent
-        interim_dir = interim_root_path / manifest["run_id"]
-        interim_dir.mkdir(parents=True, exist_ok=True)
-        manifest.update({"status": "running", "complete": False, "resumed_at_utc": utc_now()})
-        manifest.pop("error", None)
-        manifest.pop("error_type", None)
-        _ensure_diagnostics(manifest)["run_complete"] = False
-        _write_json_atomic(manifest_path, manifest)
+        run = _restore_run(resume_manifest=resume_manifest, **settings)
     else:
-        run_id = datetime.now(timezone.utc).strftime("stratified_%Y%m%dT%H%M%SZ")
-        run_dir = raw_root_path / run_id
-        interim_dir = interim_root_path / run_id
-        run_dir.mkdir(parents=True, exist_ok=False)
-        interim_dir.mkdir(parents=True, exist_ok=False)
-        manifest_path = run_dir / "manifest.json"
-        manifest = {
-            "schema_version": 2,
-            "run_id": run_id,
-            "created_at_utc": utc_now(),
-            "status": "running",
-            "complete": False,
-            "endpoint": f"{client.base_url}/works",
-            "plan_sha256": plan_digest,
-            "config_sha256": config_digest,
-            "base_seed": base_seed,
-            "per_page": per_page,
-            "requested_records": plan["allocated_sample_size"],
-            "sampling_semantics": (
-                "OpenAlex documents sample as random and seed as reproducible. Uniform "
-                "within-stratum inclusion and stability across database updates are not "
-                "established API guarantees; recorded weights are therefore nominal."
-            ),
-            "strata": [
-                {
-                    **row,
-                    "seed": base_seed + int(row["publication_year"]),
-                    "filter": build_year_stratum_filter(
-                        config["study"], int(row["publication_year"])
-                    ),
-                    "status": "pending",
-                    "pages": [],
-                }
-                for row in strata
-            ],
-        }
-        _ensure_diagnostics(manifest)
-        _write_json_atomic(manifest_path, manifest)
+        run = _start_run(plan=plan, strata=strata, config=config, client=client, **settings)
 
     seen_ids: set[str] = set()
-    collected_records: list[dict[str, Any]] = []
     try:
         if resume_manifest:
             _reconcile_orphan_pages(
-                manifest=manifest,
-                manifest_path=manifest_path,
-                run_dir=run_dir,
+                manifest=run.manifest,
+                manifest_path=run.manifest_path,
+                run_dir=run.run_dir,
                 config=config,
                 per_page=per_page,
             )
             _probe_resume_consistency(
-                manifest=manifest,
-                manifest_path=manifest_path,
-                run_dir=run_dir,
+                manifest=run.manifest,
+                manifest_path=run.manifest_path,
+                run_dir=run.run_dir,
                 client=client,
                 per_page=per_page,
                 verification_mode=resume_verify,
             )
-        for stratum in manifest["strata"]:
-            year = int(stratum["publication_year"])
-            requested = int(stratum["sample_size"])
-            total_pages = math.ceil(requested / per_page)
-            stratum_dir = run_dir / f"year_{year}"
-            stratum_dir.mkdir(parents=True, exist_ok=True)
-            by_page = {int(page["page_number"]): page for page in stratum["pages"]}
-            for page_number in range(1, total_pages + 1):
-                raw_path = stratum_dir / f"page_{page_number:04d}.json"
-                entry = by_page.get(page_number)
-                if entry:
-                    raw_bytes = raw_path.read_bytes()
-                    if _sha256(raw_bytes) != entry["sha256"]:
-                        raise OpenAlexError(f"Checkpoint checksum mismatch for {raw_path}")
-                    payload = json.loads(raw_bytes)
-                    source = "checkpoint"
-                elif raw_path.exists():
-                    raise OpenAlexError(
-                        f"Unregistered raw page remained after orphan reconciliation: {raw_path}"
-                    )
-                else:
-                    params = {
-                        "filter": stratum["filter"],
-                        "sample": requested,
-                        "seed": stratum["seed"],
-                        "per_page": per_page,
-                        "page": page_number,
-                    }
-                    response = _request_with_diagnostics(
-                        client=client,
-                        params=params,
-                        manifest=manifest,
-                        manifest_path=manifest_path,
-                        context={
-                            "request_role": "sample_page",
-                            "publication_year": year,
-                            "page_number": page_number,
-                        },
-                    )
-                    raw_bytes = response.content
-                    _write_bytes_atomic(raw_path, raw_bytes)
-                    _refresh_disk_diagnostics(manifest, run_dir)
-                    payload = json.loads(raw_bytes)
-                    source = "api"
-
-                envelope = validate_sample_page(
-                    payload,
-                    requested_records=requested,
-                    page_number=page_number,
-                    per_page=per_page,
-                )
-                page_ids = _validate_page_records(
-                    envelope.results,
-                    year=year,
-                    study=config["study"],
-                    seen_ids=seen_ids,
-                    diagnostics=_ensure_diagnostics(manifest),
-                )
-                collected_records.extend(envelope.results)
-                if not entry:
-                    stratum["pages"].append(
-                        {
-                            "page_number": page_number,
-                            "path": str(raw_path),
-                            "sha256": _sha256(raw_bytes),
-                            "raw_bytes": len(raw_bytes),
-                            "result_count": len(envelope.results),
-                            "work_ids": page_ids,
-                            "checkpointed_at_utc": utc_now(),
-                            "source": source,
-                        }
-                    )
-                    diagnostics = _ensure_diagnostics(manifest)
-                    diagnostics["pages_checkpointed"] = sum(
-                        len(item.get("pages", [])) for item in manifest["strata"]
-                    )
-                    diagnostics["raw_page_bytes"] = sum(
-                        int(page.get("raw_bytes", 0))
-                        for item in manifest["strata"]
-                        for page in item.get("pages", [])
-                    )
-                    _write_json_atomic(manifest_path, manifest)
-                else:
-                    recorded_ids = entry.get("work_ids")
-                    if recorded_ids is not None and recorded_ids != page_ids:
-                        raise OpenAlexError(
-                            f"Checkpoint Work ID manifest mismatch for year {year}, "
-                            f"page {page_number}"
-                        )
-                    entry.setdefault("work_ids", page_ids)
-                    entry.setdefault("raw_bytes", len(raw_bytes))
-            stratum["status"] = "complete"
-            stratum["collected_records"] = requested
-            _write_json_atomic(manifest_path, manifest)
-
-        expected_total = int(manifest["requested_records"])
-        if len(collected_records) != expected_total or len(seen_ids) != expected_total:
-            raise OpenAlexError(
-                f"Collected {len(collected_records)} records ({len(seen_ids)} unique); "
-                f"expected {expected_total}"
-            )
-        raw_jsonl = run_dir / "works.jsonl"
-        interim_jsonl = interim_dir / "works.jsonl"
-        _write_jsonl_atomic(raw_jsonl, collected_records)
-        _write_jsonl_atomic(interim_jsonl, collected_records)
-        manifest.update(
-            {
-                "status": "complete",
-                "complete": True,
-                "completed_at_utc": utc_now(),
-                "raw_records": len(collected_records),
-                "unique_work_ids": len(seen_ids),
-                "raw_jsonl": str(raw_jsonl),
-                "raw_jsonl_sha256": _sha256(raw_jsonl.read_bytes()),
-                "interim_jsonl": str(interim_jsonl),
-                "interim_jsonl_sha256": _sha256(interim_jsonl.read_bytes()),
-            }
-        )
-        diagnostics = _ensure_diagnostics(manifest)
-        _refresh_disk_diagnostics(manifest, run_dir)
-        diagnostics.update(
-            {
-                "pages_checkpointed": sum(
-                    len(item.get("pages", [])) for item in manifest["strata"]
-                ),
-                "raw_page_bytes": sum(
-                    int(page.get("raw_bytes", 0))
-                    for item in manifest["strata"]
-                    for page in item.get("pages", [])
-                ),
-                "retrieved_work_id_count": len(seen_ids),
-                "retrieved_work_ids_sha256": _sha256(
-                    "\n".join(_work_ids(collected_records)).encode()
-                ),
-                "raw_jsonl_bytes": raw_jsonl.stat().st_size,
-                "interim_jsonl_bytes": interim_jsonl.stat().st_size,
-                "duplicate_check": {
-                    **diagnostics["duplicate_check"],
-                    "unique_work_ids": len(seen_ids),
-                    "passed": diagnostics["duplicate_check"][
-                        "duplicate_work_ids_detected"
-                    ]
-                    == 0,
-                },
-                "run_complete": True,
-            }
-        )
-        diagnostics["total_bytes_written"] = (
-            diagnostics["raw_page_bytes_on_disk"]
-            + diagnostics["resume_probe_bytes"]
-            + diagnostics["raw_jsonl_bytes"]
-            + diagnostics["interim_jsonl_bytes"]
-        )
-        _write_json_atomic(manifest_path, manifest)
-        return manifest
+        records = _collect_strata(run, client=client, study=config["study"], seen_ids=seen_ids)
+        _finish_run(run, records, seen_ids)
     except Exception as exc:
-        diagnostics = _ensure_diagnostics(manifest)
-        for attempt in manifest.get("resume_verification_attempts", []):
-            if attempt.get("status") == "running":
-                attempt.update(
-                    {
-                        "status": "failed",
-                        "finished_at_utc": utc_now(),
-                        "error_type": type(exc).__name__,
-                        "error": str(exc),
-                    }
-                )
-        _refresh_disk_diagnostics(manifest, run_dir)
-        diagnostics["run_complete"] = False
-        diagnostics["pages_checkpointed"] = sum(
-            len(item.get("pages", [])) for item in manifest.get("strata", [])
-        )
-        diagnostics["run_failures"].append(
-            {
-                "failed_at_utc": utc_now(),
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
-        )
-        manifest.update(
-            {
-                "status": "failed",
-                "complete": False,
-                "failed_at_utc": utc_now(),
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
-        )
-        _write_json_atomic(manifest_path, manifest)
+        _record_failure(run, exc)
         raise
+    return run.manifest
 
 
 def main(argv: list[str] | None = None) -> int:
