@@ -23,7 +23,8 @@ from sklearn.feature_extraction.text import TfidfTransformer, TfidfVectorizer
 
 from ai_research_trends.analysis.web_data import verify as verify_web_data
 from ai_research_trends.artifact_paths import application_artifacts
-from ai_research_trends.preprocessing.validate_tables import file_sha256
+from ai_research_trends.file_io import file_sha256
+from ai_research_trends.provenance import run_provenance
 
 DEFAULT_WORKS = Path("data/processed/openalex_stratified/stratified_20261019T155909Z/works.parquet")
 _APPLICATION = application_artifacts()
@@ -245,6 +246,9 @@ def build_index(works_path: Path, web_dir: Path, output_dir: Path, *, min_df: in
                         "vocabulary_fit": (f"all works up to {VOCABULARY_FIT_LIMIT:,}; above that, every historical "
                                            "work plus synced works in SHA-256(Work ID) order up to the limit"),
                         "deduplication": "exact DOI, then exact normalized title+abstract"},
+                    "provenance": run_provenance({"works": works_path.parent.name, "web_data": web_dir.name,
+                                                  "application_sync_run": (application_works_path.parent.name if
+                                                                           application_works_path else None)}),
                     "files": files}
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         stage.rename(output_dir)

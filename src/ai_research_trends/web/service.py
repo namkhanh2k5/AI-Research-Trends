@@ -6,11 +6,15 @@ import os
 import hashlib
 import json
 import warnings
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
+from ai_research_trends.analysis.paper_query import full_topic_id, matching_papers, page_of
 from ai_research_trends.analysis.web_queries import ResearchData
-from ai_research_trends.artifact_paths import application_artifacts
+from ai_research_trends.artifact_paths import application_artifacts, application_sync_stale_hours
+from ai_research_trends.web import sync_state
+from ai_research_trends.web.sync_state import SyncSnapshot
 
 _APPLICATION = application_artifacts()
 DEFAULT_WEB = _APPLICATION["web_data"]
@@ -59,39 +63,44 @@ def discovery_path() -> Path:
     return Path(status["index"]) if status else DEFAULT_DISCOVERY
 
 
-_VERIFIED_SYNC: dict[tuple, dict | None] = {}  # one entry: the current files
+_VERIFIED_SNAPSHOT: dict[tuple, SyncSnapshot] = {}  # one entry: the current files
 
 
-def _verified_sync(root: Path) -> dict | None:
-    """``read_sync_status``, re-run only when a file it checks changes on disk.
+def _file_key(path: Path) -> tuple:
+    try:
+        stat = path.stat()
+    except OSError:
+        return (str(path), None)
+    return (str(path), stat.st_mtime_ns, stat.st_size)
+
+
+def _verified_snapshot(root: Path) -> SyncSnapshot:
+    """``read_snapshot``, re-run only when a file it checks changes on disk.
 
     Verification hashes the whole synced store and index (hundreds of MB once
     a year is backfilled); every page view would otherwise pay for it.
     """
-    from ai_research_trends.web.sync import read_sync_status
-
     try:
-        state = json.loads((root / "state.json").read_text())
+        state = json.loads((root / sync_state.STATE_FILE).read_text())
         index = Path(state["index"])
-        paths = [root / "state.json", Path(state["application_works"]),
+        paths = [root / sync_state.STATE_FILE, Path(state["application_works"]),
                  root / "runs" / Path(str(state["run_id"])).name / "manifest.json",
-                 *(index / name for name in ("manifest.json", "papers.parquet", "matrix.npz", "vectorizer.json"))]
-        key = (read_sync_status, *((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in paths))
+                 *(index / name for name in ("manifest.json", *sorted(sync_state.INDEX_FILES)))]
     except (OSError, ValueError, KeyError, TypeError):
-        return read_sync_status(root)
-    if key not in _VERIFIED_SYNC:
-        _VERIFIED_SYNC.clear()
-        _VERIFIED_SYNC[key] = read_sync_status(root)
-    return _VERIFIED_SYNC[key]
+        return sync_state.read_snapshot(root)  # stops at the pointer, so it is cheap
+    key = tuple(_file_key(path) for path in paths)
+    if key not in _VERIFIED_SNAPSHOT:
+        _VERIFIED_SNAPSHOT.clear()
+        _VERIFIED_SNAPSHOT[key] = sync_state.read_snapshot(root)
+    return _VERIFIED_SNAPSHOT[key]
 
 
-def sync_status() -> dict | None:
-    from ai_research_trends.web.sync import DEFAULT_ROOT
-    status = _verified_sync(Path(os.environ.get("AI_TRENDS_APPLICATION_SYNC_ROOT", DEFAULT_ROOT)))
-    if status is None:
-        return None
-    from ai_research_trends.artifact_paths import application_sync_stale_hours
-
+def sync_snapshot() -> SyncSnapshot:
+    """Whether a synced snapshot is missing, valid or invalid; a valid one includes its freshness."""
+    snapshot = _verified_snapshot(
+        Path(os.environ.get("AI_TRENDS_APPLICATION_SYNC_ROOT", sync_state.DEFAULT_ROOT)))
+    if snapshot.status is None:
+        return snapshot
     try:
         configured = application_sync_stale_hours()
     except (ValueError, OSError):
@@ -103,7 +112,12 @@ def sync_status() -> dict | None:
             raise ValueError("Out-of-range freshness threshold")
     except ValueError:
         threshold = configured
-    return with_freshness(status, stale_after_hours=threshold)
+    return replace(snapshot, status=with_freshness(snapshot.status, stale_after_hours=threshold))
+
+
+def sync_status() -> dict | None:
+    """The verified snapshot's status, or ``None`` when there is no usable one."""
+    return sync_snapshot().status
 
 
 def with_freshness(status: dict, *, stale_after_hours: float = 48,
@@ -217,8 +231,7 @@ def classify(service, title: str, abstract: str) -> dict:
 
 SYNCED_COLUMNS = ("work_id", "title", "publication_date", "publication_year", "work_type", "doi",
                   "primary_topic_id", "cited_by_count")
-SYNCED_SORTS = {"publication_date_desc": (["publication_date", "work_id"], [False, True]),
-                "citations_desc": (["cited_by_count", "work_id"], [False, True])}
+SYNCED_SCOPE = "synced_application_works_2026_onward_not_research_sample"
 
 
 def load_synced_works(path: Path):
@@ -237,28 +250,13 @@ def load_synced_works(path: Path):
     return frame
 
 
-def search_synced(frame, *, keyword: str | None = None, topic_id: str | None = None,
-                  work_type: str | None = None, month: str | None = None,
-                  sort: str = "publication_date_desc", page: int = 1, page_size: int = 20) -> dict:
-    """Same contract as ``ResearchData.search_papers``, over synced works from 2026 onward."""
-    import pandas as pd
+def match_synced(frame, *, keyword: str | None = None, topic_id: str | None = None,
+                 work_type: str | None = None, month: str | None = None, sort: str = "publication_date_desc"):
+    """Every matching synced work in display order; a topic matches only the primary topic."""
+    return matching_papers(frame, keyword=keyword, sort=sort, equal={
+        "primary_topic_id": full_topic_id(topic_id) if topic_id else None, "work_type": work_type, "month": month})
 
-    if page < 1 or not 1 <= page_size <= 100:
-        raise ValueError("Invalid pagination")
-    if sort not in SYNCED_SORTS:
-        raise ValueError("Unsupported sort")
-    if keyword:
-        frame = frame.loc[frame.title.fillna("").str.contains(keyword, case=False, regex=False)]
-    if topic_id:
-        full = topic_id if topic_id.startswith("https://openalex.org/") else f"https://openalex.org/{topic_id}"
-        frame = frame.loc[frame.primary_topic_id.eq(full)]
-    if work_type:
-        frame = frame.loc[frame.work_type.eq(work_type)]
-    if month:
-        frame = frame.loc[frame.month.eq(month)]
-    columns, ascending = SYNCED_SORTS[sort]
-    frame = frame.sort_values(columns, ascending=ascending, kind="stable")
-    total = len(frame)
-    frame = frame.iloc[(page - 1) * page_size:page * page_size]
-    return {"scope": "synced_application_works_2026_onward_not_research_sample", "total": total, "page": page,
-            "page_size": page_size, "items": frame.astype(object).where(pd.notna(frame), None).to_dict("records")}
+
+def search_synced(frame, *, page: int = 1, page_size: int = 20, **filters) -> dict:
+    """One page of ``match_synced``; same contract as ``ResearchData.search_papers``."""
+    return page_of(match_synced(frame, **filters), scope=SYNCED_SCOPE, page=page, page_size=page_size)

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from ai_research_trends.web import service
+from ai_research_trends.web.sync_state import SyncSnapshot
 
 
 def test_web_freshness_and_current_test_disclosure():
@@ -33,9 +34,9 @@ def test_web_freshness_and_current_test_disclosure():
 
 def test_sync_status_reads_configurable_freshness(monkeypatch):
     now = datetime.now(timezone.utc)
-    monkeypatch.setattr("ai_research_trends.web.sync.read_sync_status",
-                        lambda *_: {"last_success_at_utc": (now - timedelta(hours=3)).isoformat(),
-                                    "window_end": str(now.date())})
+    monkeypatch.setattr(service.sync_state, "read_snapshot", lambda *_: SyncSnapshot("valid", status={
+        "last_success_at_utc": (now - timedelta(hours=3)).isoformat(), "window_end": str(now.date())}))
+    monkeypatch.setenv("AI_TRENDS_APPLICATION_SYNC_ROOT", "no-such-folder")
     monkeypatch.setenv("AI_TRENDS_SYNC_STALE_HOURS", "2")
     assert service.sync_status()["stale"] is True
     monkeypatch.setenv("AI_TRENDS_SYNC_STALE_HOURS", "not-a-number")
@@ -86,9 +87,14 @@ def test_sync_verification_is_cached_until_a_checked_file_changes(tmp_path, monk
     (tmp_path / "state.json").write_text(json.dumps({
         "run_id": "sync_1", "index": str(run / "index"), "application_works": str(run / "application_works.parquet")}))
     calls = []
-    monkeypatch.setattr("ai_research_trends.web.sync.read_sync_status",
-                        lambda root: calls.append(root) or {"ok": len(calls)})
-    assert service._verified_sync(tmp_path) == {"ok": 1}
-    assert service._verified_sync(tmp_path) == {"ok": 1} and len(calls) == 1
+    monkeypatch.setattr(service.sync_state, "read_snapshot",
+                        lambda root: calls.append(root) or SyncSnapshot("invalid", reason=str(len(calls))))
+    service._VERIFIED_SNAPSHOT.clear()
+    assert service._verified_snapshot(tmp_path).reason == "1"
+    assert service._verified_snapshot(tmp_path).reason == "1" and len(calls) == 1
     (run / "application_works.parquet").write_text("changed")
-    assert service._verified_sync(tmp_path) == {"ok": 2}
+    assert service._verified_snapshot(tmp_path).reason == "2"
+    # A missing file is part of the key, so a damaged snapshot is not hashed on every page view either.
+    (run / "index/matrix.npz").unlink()
+    assert service._verified_snapshot(tmp_path).reason == "3"
+    assert service._verified_snapshot(tmp_path).reason == "3" and len(calls) == 3

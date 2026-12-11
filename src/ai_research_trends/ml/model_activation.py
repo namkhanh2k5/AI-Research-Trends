@@ -2,6 +2,11 @@
 
 The frozen model is never changed. A corrupt pointer or bundle raises; the
 website may explicitly fall back to the frozen bundle and display a warning.
+
+Training a quarter, promoting and rolling back all read the pointer and then
+replace it, so each holds one lock on the model folder for the whole operation
+(``model_lock``). A second one that starts meanwhile stops with an error
+instead of overwriting the pointer history.
 """
 
 from __future__ import annotations
@@ -9,15 +14,21 @@ from __future__ import annotations
 import json
 import math
 import os
-import tempfile
+from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
 
 from ai_research_trends.analysis.web_queries import ResearchData
+from ai_research_trends.file_io import atomic_write_bytes, exclusive_lock, file_sha256, fsync_directory
 from ai_research_trends.ml.final_inference import TopicPlacementService
-from ai_research_trends.preprocessing.validate_tables import file_sha256
+
+
+def model_lock(root: Path) -> AbstractContextManager[None]:
+    """Held by a refresh, a promotion or a rollback; released when its process ends."""
+    return exclusive_lock(root / ".refresh.lock",
+                          "Another model refresh, promotion or rollback is active; nothing was changed")
 
 
 def verify_candidate(directory: Path, web_dir: Path | None = None) -> dict:
@@ -77,20 +88,18 @@ def _pointer_directory(root: Path) -> str | None:
     return name if isinstance(name, str) and name.startswith("candidate_") and Path(name).name == name else None
 
 
-def _fsync_directory(root: Path) -> None:
-    directory_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
-
-
 def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
     """Verify first; atomically publish a pointer only after all gates pass.
 
     A damaged current bundle does not block replacing it: that is exactly
     when a verified candidate (or a rollback) is needed.
     """
+    with model_lock(root):
+        return promote_locked(root, candidate, web_dir)
+
+
+def promote_locked(root: Path, candidate: Path, web_dir: Path) -> dict:
+    """``promote`` for a caller that already holds ``model_lock(root)``."""
     root = root.resolve()
     candidate = candidate.resolve()
     if candidate.parent != root or not candidate.name.startswith("candidate_"):
@@ -108,18 +117,7 @@ def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
              "promoted_at_utc": datetime.now(timezone.utc).isoformat()}
     if previous_problem:
         state["previous_invalid_reason"] = previous_problem
-    root.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=".active_", suffix=".tmp", dir=root)
-    try:
-        with os.fdopen(fd, "w") as stream:
-            json.dump(state, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, root / "active.json")
-        _fsync_directory(root)
-    finally:
-        Path(temporary).unlink(missing_ok=True)
+    atomic_write_bytes(root / "active.json", (json.dumps(state, indent=2) + "\n").encode())
     return state
 
 
@@ -130,7 +128,11 @@ def rollback(root: Path, web_dir: Path) -> dict:
     the pointer is moved aside (kept for the record) and the app serves the
     frozen bundle.
     """
-    root = root.resolve()
+    with model_lock(root):
+        return _rollback_locked(root.resolve(), web_dir)
+
+
+def _rollback_locked(root: Path, web_dir: Path) -> dict:
     pointer = root / "active.json"
     if not pointer.exists():
         raise ValueError("No active quarterly model to roll back; the frozen model is already in use")
@@ -141,11 +143,11 @@ def rollback(root: Path, web_dir: Path) -> dict:
     if isinstance(previous, str) and previous:
         if not previous.startswith("candidate_") or Path(previous).name != previous:
             raise ValueError("Unsafe previous model pointer")
-        state = promote(root, root / previous, web_dir)
+        state = promote_locked(root, root / previous, web_dir)
         return {**state, "rolled_back": True}
     retired = root / f"inactive_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     os.replace(pointer, retired)
-    _fsync_directory(root)
+    fsync_directory(root)
     return {"directory": None, "rolled_back": True, "active": "frozen original model",
             "retired_pointer": retired.name}
 

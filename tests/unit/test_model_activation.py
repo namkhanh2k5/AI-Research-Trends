@@ -9,12 +9,13 @@ import pandas as pd
 import pytest
 import joblib
 
-from ai_research_trends.ml.model_activation import active_model, promote, rollback, verify_candidate
+from ai_research_trends.file_io import file_sha256
+from ai_research_trends.ml.model_activation import active_model, model_lock, promote, rollback, verify_candidate
 from ai_research_trends.ml.quarterly_refresh import evaluate_promotion, split_recent_holdout
 from ai_research_trends.ml.quarterly_refresh import DEFAULT_OUTPUT, _source_rows, main as refresh_main, run
 from ai_research_trends.ml.topic_final_validation import make_pipeline
-from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.service import artifact_paths, model_activation_status
+from ai_research_trends.web.sync_state import SyncSnapshot
 
 
 def bundle(root: Path, web: Path, *, name: str = "candidate_20261001_20261231") -> Path:
@@ -69,7 +70,7 @@ def test_atomic_pointer_failure_keeps_previous_model(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="simulated"):
         promote(root, second, web)
     assert (root / "active.json").read_bytes() == prior
-    assert not list(root.glob(".active_*"))
+    assert not list(root.glob(".active*"))
 
 
 def test_corrupt_pointer_falls_back_with_visible_warning(tmp_path, monkeypatch):
@@ -256,7 +257,8 @@ def _quarterly_fixture(tmp_path, monkeypatch, *, coverage_start="2026-08-01",
         "files": {p.name: {"sha256": file_sha256(p)} for p in base.iterdir()}}))
     state = {"window_end": window_end, "application_works": str(application_path),
              "application_sha256": file_sha256(application_path)}
-    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.read_sync_status", lambda _: state)
+    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.read_snapshot",
+                        lambda _: SyncSnapshot("valid", status=state))
     return sync, integrated, base, output, web, state
 
 
@@ -320,7 +322,7 @@ def test_sync_short_of_quarter_end_is_retried_not_skipped(tmp_path, monkeypatch)
     with pytest.raises(ValueError, match="not covered the entire prior quarter"):
         run(sync, integrated, base, output, date(2027, 1, 15),
             execute=True, promote_on_pass=True, web_dir=web)
-    assert not output.exists() or not list(output.iterdir())
+    assert [path.name for path in output.iterdir()] == [".refresh.lock"]
 
 
 def test_next_quarter_is_gated_against_active_model_and_frozen_anchor(tmp_path, monkeypatch):
@@ -426,3 +428,96 @@ def test_a_quarter_without_any_attempt_is_recorded_as_missed(tmp_path, monkeypat
     # The record does not block a manual attempt at the missed quarter.
     late = run(sync, integrated, base, output, date(2027, 1, 15), execute=True)
     assert late["status"] == "complete"
+
+
+# ---------------------------------------------------------------- overlapping commands
+
+def test_overlapping_refreshes_of_one_quarter_train_and_activate_once(tmp_path, monkeypatch):
+    """The timer fires while a manual refresh of the same quarter is still evaluating."""
+    import threading
+
+    sync, integrated, base, output, web, _ = _quarterly_fixture(tmp_path, monkeypatch)
+    evaluating, finish = threading.Event(), threading.Event()
+    calls = []
+    gate = _fake_gate(calls)
+
+    def slow_gate(*arguments):
+        evaluating.set()
+        assert finish.wait(30)
+        return gate(*arguments)
+    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.evaluate_promotion", slow_gate)
+
+    def refresh():
+        return run(sync, integrated, base, output, date(2027, 1, 15),
+                   execute=True, promote_on_pass=True, web_dir=web)
+    results = []
+    manual = threading.Thread(target=lambda: results.append(refresh()))
+    manual.start()
+    assert evaluating.wait(60)
+    with pytest.raises(RuntimeError, match="refresh, promotion or rollback is active"):
+        refresh()
+    finish.set()
+    manual.join(60)
+    assert results[0]["deployed"] and calls == [-1.0]
+    assert [path.name for path in output.glob("candidate_*")] == ["candidate_20261001_20261231"]
+    assert refresh()["status"] == "already_attempted"
+
+
+def test_promotion_and_rollback_wait_their_turn_and_keep_the_pointer_history(tmp_path, monkeypatch, capsys):
+    """Without the lock the second command would record a stale previous model and drop one from the history."""
+    import threading
+
+    from ai_research_trends.ml import model_activation
+
+    root, web = tmp_path / "models", tmp_path / "web"
+    first = bundle(root, web)
+    second = bundle(root, web, name="candidate_20270101_20270331")
+    third = bundle(root, web, name="candidate_20270401_20270630")
+    promote(root, first, web)
+    verifying, proceed = threading.Event(), threading.Event()
+    original = model_activation.verify_candidate
+
+    def slow_verify(directory, web_dir=None):
+        if directory.name == second.name and threading.current_thread() is not threading.main_thread():
+            verifying.set()
+            assert proceed.wait(30)
+        return original(directory, web_dir)
+    monkeypatch.setattr(model_activation, "verify_candidate", slow_verify)
+    timer = threading.Thread(target=lambda: promote(root, second, web))
+    timer.start()
+    assert verifying.wait(30)
+    before = (root / "active.json").read_bytes()
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        promote(root, third, web)
+    with pytest.raises(RuntimeError, match="nothing was changed"):
+        rollback(root, web)
+    assert refresh_main(["--output-root", str(root), "--web-dir", str(web), "--rollback"]) == 1
+    assert "is active" in capsys.readouterr().err
+    assert (root / "active.json").read_bytes() == before
+    proceed.set()
+    timer.join(30)
+    assert json.loads((root / "active.json").read_text())["previous_directory"] == first.name
+    assert promote(root, third, web)["previous_directory"] == second.name
+    assert rollback(root, web)["directory"] == second.name
+    assert active_model(root, web) == second
+
+
+def test_model_lock_is_released_when_its_process_is_killed(tmp_path):
+    import subprocess
+    import sys
+
+    script = ("import sys, time; from pathlib import Path; "
+              "from ai_research_trends.ml.model_activation import model_lock\n"
+              "with model_lock(Path(sys.argv[1])):\n    print('held', flush=True); time.sleep(60)")
+    holder = subprocess.Popen([sys.executable, "-c", script, str(tmp_path)], stdout=subprocess.PIPE, text=True)
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        with pytest.raises(RuntimeError, match="is active"):
+            with model_lock(tmp_path):
+                pass
+    finally:
+        holder.kill()
+        holder.wait(10)
+        holder.stdout.close()
+    with model_lock(tmp_path):
+        pass

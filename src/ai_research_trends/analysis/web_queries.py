@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+from functools import cached_property
 from pathlib import Path
 
 import pandas as pd
+
+from ai_research_trends.analysis.paper_query import full_topic_id, matching_papers, page_of
+
+SAMPLE_SCOPE = "original_12000_detailed_sample_not_population"
 
 
 class ResearchData:
@@ -32,25 +37,25 @@ class ResearchData:
         if not path.is_file(): raise KeyError(topic_id)
         return json.loads(path.read_text())
 
-    def search_papers(self, *, keyword: str|None=None, topic_id: str|None=None,
-                      year: int|None=None, work_type: str|None=None, oa_status: str|None=None,
-                      sort: str="publication_date_desc", page: int=1, page_size: int=20) -> dict:
-        if page<1 or page_size<1 or page_size>100: raise ValueError("Invalid pagination")
-        frame=pd.read_parquet(self.run_dir/"paper_index.parquet")
-        if keyword: frame=frame.loc[frame.title.fillna("").str.contains(keyword,case=False,regex=False)]
+    @cached_property
+    def _papers(self) -> pd.DataFrame:
+        """The sample's display table; the package is immutable, so one read is enough."""
+        return pd.read_parquet(self.run_dir/"paper_index.parquet")
+
+    def match_papers(self, *, keyword: str|None=None, topic_id: str|None=None,
+                     year: int|None=None, work_type: str|None=None, oa_status: str|None=None,
+                     sort: str="publication_date_desc") -> pd.DataFrame:
+        """Every matching sample work in display order; a topic matches any of a work's topics."""
+        frame=self._papers
         if topic_id:
-            full=topic_id if topic_id.startswith("https://openalex.org/") else f"https://openalex.org/{topic_id}"
+            full=full_topic_id(topic_id)
             frame=frame.loc[frame.topic_ids.fillna("").str.split("|").map(lambda ids:full in ids)]
-        if year is not None: frame=frame.loc[frame.publication_year.eq(year)]
-        if work_type: frame=frame.loc[frame.work_type.eq(work_type)]
-        if oa_status: frame=frame.loc[frame.oa_status.eq(oa_status)]
-        if sort=="publication_date_desc": frame=frame.sort_values(["publication_date","work_id"],ascending=[False,True])
-        elif sort=="citations_desc": frame=frame.sort_values(["cited_by_count","work_id"],ascending=[False,True])
-        else: raise ValueError("Unsupported sort")
-        total=len(frame)
-        frame=frame.iloc[(page-1)*page_size:page*page_size].copy()
-        return {"scope":"original_12000_detailed_sample_not_population","total":total,
-                "page":page,"page_size":page_size,"items":frame.where(pd.notna(frame),None).to_dict("records")}
+        return matching_papers(frame,keyword=keyword,sort=sort,equal={
+            "publication_year":year,"work_type":work_type,"oa_status":oa_status})
+
+    def search_papers(self, *, page: int=1, page_size: int=20, **filters) -> dict:
+        """One page of ``match_papers``, which documents the filters."""
+        return page_of(self.match_papers(**filters),scope=SAMPLE_SCOPE,page=page,page_size=page_size)
 
     def get_citation_summary(self) -> list[dict]:
         return pd.read_csv(self.run_dir/"citation_descriptives.csv").to_dict("records")

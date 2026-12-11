@@ -17,13 +17,13 @@ races with a running sync.
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import shutil
 from datetime import datetime, timezone
 from pathlib import Path
 
-from ai_research_trends.web.sync import DEFAULT_ROOT
+from ai_research_trends.file_io import exclusive_lock
+from ai_research_trends.web.sync_state import DEFAULT_ROOT
 
 PRUNABLE = ("application_works.parquet", "index")
 
@@ -78,11 +78,7 @@ def prune(root: Path, keep: int = 2, *, execute: bool = False) -> dict:
     root = root.resolve()
     if not root.exists():
         return {"execute": execute, "removed": 0, "bytes": 0}
-    with (root / ".sync.lock").open("a+b") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError("A sync is running; retry pruning later") from exc
+    with exclusive_lock(root / ".sync.lock", "A sync is running; retry pruning later"):
         targets = plan(root, keep)
         sizes = {path: _size(path) for path in targets}
         summary = {"execute": execute, "keep": keep, "removed": len(targets),

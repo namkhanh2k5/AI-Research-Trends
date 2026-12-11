@@ -4,26 +4,34 @@ Designed for a daily systemd calendar timer: missed laptop wake-ups do not
 turn a 14-day cadence into a silent gap. The schedule follows the latest
 covered publication date, not the time of the last successful window, so a
 run that commits some windows and then fails is retried at the next daily
-firing. The existing sync CLI owns all API, checkpoint and index transactions.
+firing. Two things are checked besides that date: a finished run whose process
+stopped before publication is published first, and a 1 January re-observation
+that failed is retried on its own, without repeating the regular windows.
+
+A damaged snapshot stops the job with a non-zero exit code. It is never treated
+as a first sync. The sync CLI owns all API, checkpoint and index transactions.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 from ai_research_trends.web.sync import (
-    DEFAULT_LOOKBACK_DAYS, DEFAULT_ROOT, MAX_RECORDS_LIMIT, main as sync_main, read_sync_status,
+    DEFAULT_LOOKBACK_DAYS, MAX_RECORDS_LIMIT, invalid_snapshot_help, main as sync_main, recover_unpublished,
 )
+from ai_research_trends.web.sync_state import DEFAULT_ROOT, pending_rescans, read_snapshot
 
 
 def due(status: dict | None, now: datetime, interval_days: int = 14) -> bool:
     """Due once the covered publication date is ``interval_days`` or more behind today (UTC).
 
-    Comparing dates rather than timestamps keeps the cadence at exactly
-    ``interval_days`` even though each run finishes a little after the timer fires.
+    ``status`` is ``None`` only when nothing was ever published. Comparing
+    dates rather than timestamps keeps the cadence at exactly ``interval_days``
+    even though each run finishes a little after the timer fires.
     """
     if interval_days < 1 or now.tzinfo is None:
         raise ValueError("Positive interval and timezone-aware clock required")
@@ -44,22 +52,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-records", type=int, default=3000)
     parser.add_argument("--year-start-max-records", type=int, default=MAX_RECORDS_LIMIT)
     parser.add_argument("--rescan-year-start", action=argparse.BooleanOptionalAction, default=True,
-                        help="Also re-observe 1 January of the current year (default: on)")
+                        help="Also re-observe 1 January of the current year, and retry one that failed (default: on)")
     parser.add_argument("--max-days", type=int, default=45)
     parser.add_argument("--execute", action="store_true", help="Run the API sync if due; otherwise preview")
     args = parser.parse_args(argv)
     now = datetime.now(timezone.utc)
-    status = read_sync_status(args.root)
+    recovered = recover_unpublished(args.root.resolve()) if args.execute else None
+    snapshot = read_snapshot(args.root)
+    if snapshot.state == "invalid":
+        print(json.dumps({"due": None, "execute": args.execute, "snapshot": "invalid", "reason": snapshot.reason}))
+        print(invalid_snapshot_help(args.root, snapshot.reason), file=sys.stderr)
+        return 1
+    status = snapshot.status
     is_due = due(status, now, args.interval_days)
-    if not is_due or not args.execute:
-        print(json.dumps({"due": is_due, "execute": args.execute,
+    pending = list(pending_rescans(args.root)) if args.rescan_year_start else []
+    if not args.execute or not (is_due or pending):
+        print(json.dumps({"due": is_due, "execute": args.execute, "snapshot": snapshot.state,
                           "window_end": status["window_end"] if status else None,
-                          "last_success_at_utc": status["last_success_at_utc"] if status else None}))
+                          "last_success_at_utc": status["last_success_at_utc"] if status else None,
+                          "pending_rescans": [str(day) for day in pending],
+                          "recovered_run": recovered["run_id"] if recovered else None}))
         return 0
-    forwarded = ["--root", str(args.root), "--lookback-days", str(args.lookback_days),
-                 "--max-records", str(args.max_records),
-                 "--year-start-max-records", str(args.year_start_max_records),
-                 "--max-days", str(args.max_days), "--execute"]
+    forwarded = ["--root", str(args.root), "--max-records", str(args.max_records),
+                 "--year-start-max-records", str(args.year_start_max_records), "--execute"]
+    if not is_due:
+        return sync_main([*forwarded, "--pending-rescans"])
+    forwarded += ["--lookback-days", str(args.lookback_days), "--max-days", str(args.max_days)]
     if args.rescan_year_start:
         forwarded.append("--rescan-year-start")
     return sync_main(forwarded)

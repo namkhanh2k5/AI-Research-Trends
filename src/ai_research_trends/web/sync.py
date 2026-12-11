@@ -2,19 +2,27 @@
 
 This is not change-data capture: OpenAlex created/updated-date filters require
 paid access. Historical research data and the frozen classifier are untouched.
+
+This module is the only writer of the sync store. Readers (dashboard, scheduler,
+model refresh) use ``ai_research_trends.web.sync_state``, which also holds the
+default store location. A run is written in two steps: its manifest becomes
+``complete`` once every file is verified, then ``state.json`` is pointed at it.
+A process that stops in between leaves a finished run that nothing uses;
+``recover_unpublished`` publishes it later if the store has not moved on.
 """
 
 from __future__ import annotations
 
 import argparse
 import ctypes
-import fcntl
 import gc
 import hashlib
 import json
 import os
 import re
-import tempfile
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -27,40 +35,36 @@ from ai_research_trends.artifact_paths import application_artifacts
 from ai_research_trends.crawling.openalex_client import (
     OpenAlexClient, OpenAlexError, canonical_work_id, parse_list_response, utc_now,
 )
+from ai_research_trends.file_io import atomic_write_bytes, exclusive_lock, file_sha256
 from ai_research_trends.preprocessing.common import clean_text, normalize_doi, nonnegative_int
 from ai_research_trends.preprocessing.text import reconstruct_abstract
-from ai_research_trends.preprocessing.validate_tables import file_sha256
+from ai_research_trends.provenance import run_provenance
 from ai_research_trends.web.paper_discovery import DEFAULT_WORKS, build_index, verify_index
+from ai_research_trends.web.sync_state import (
+    DEFAULT_ROOT, PENDING_FILE, STATE_FILE, SnapshotError, completed_runs, load_state, pending_rescans,
+    read_json_object, read_snapshot, run_directory, verify_state,
+)
 
-DEFAULT_ROOT = Path(__file__).resolve().parents[3] / "data/application/openalex_sync"
 MIN_DATE = date(2026, 1, 1)
 # OpenAlex dates year-only works to 1 January, so that one day can hold tens of
 # thousands of works; cursor paging has no 10,000-result ceiling.
 MAX_RECORDS_LIMIT = 60000
 # A regular sync re-observes every date at least once more 14 days later.
 DEFAULT_LOOKBACK_DAYS = 14
-RUN_ID = re.compile(r"sync_[0-9]{8}T[0-9]{6}Z_[0-9a-f]{8}\Z")
 APP_COLUMNS = ("work_id", "title", "abstract", "publication_date", "publication_year",
                "work_type", "doi", "primary_topic_id", "cited_by_count",
                "first_seen_at_utc", "last_seen_at_utc")
 
 
-def _atomic_bytes(path: Path, content: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".partial", dir=path.parent)
-    try:
-        with os.fdopen(fd, "wb") as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+def _write_json(path: Path, value: dict[str, Any]) -> None:
+    atomic_write_bytes(path, (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode())
 
 
-def _atomic_json(path: Path, value: dict[str, Any]) -> None:
-    _atomic_bytes(path, (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode())
+@contextmanager
+def _store_lock(root: Path) -> Iterator[None]:
+    """Only one process at a time may write to the store."""
+    with exclusive_lock(root / ".sync.lock", "Another sync is active"):
+        yield
 
 
 def _return_freed_memory() -> None:
@@ -76,13 +80,6 @@ def _return_freed_memory() -> None:
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except (OSError, AttributeError):
         pass
-
-
-def _read_json(path: Path) -> dict[str, Any]:
-    value = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(value, dict):
-        raise ValueError(f"Expected JSON object: {path}")
-    return value
 
 
 def publication_filter(start: date, end: date) -> str:
@@ -321,12 +318,6 @@ def _merge_application(previous: Path | None, new_rows: list[dict[str, Any]]) ->
                     "unchanged_reobservations": unchanged}
 
 
-def _safe_run(root: Path, run_id: str) -> Path:
-    if not RUN_ID.fullmatch(run_id):
-        raise ValueError("Unsafe run identifier")
-    return root / "runs" / run_id
-
-
 def _quarantine_orphans(run_dir: Path, known: set[str]) -> None:
     """Retain uncommitted bytes without accepting them as checkpoints."""
     raw_dir = run_dir / "raw_pages"
@@ -352,19 +343,15 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
         raise ValueError("Invalid sync limits")
     root.mkdir(parents=True, exist_ok=True)
     _return_freed_memory()  # what an earlier window in this process left behind
-    with (root / ".sync.lock").open("a+b") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
-            raise RuntimeError("Another sync is active") from exc
-        state_path = root / "state.json"
-        state = _read_json(state_path) if state_path.exists() else None
+    with _store_lock(root):
+        state = load_state(root)  # raises rather than starting over on a damaged store
         if resume:
-            run_dir = _safe_run(root, resume)
+            run_dir = run_directory(root, resume)
             manifest_path = run_dir / "manifest.json"
-            manifest = _read_json(manifest_path)
+            manifest = read_json_object(manifest_path)
             if manifest.get("status") == "complete":
-                raise ValueError("Completed sync runs are immutable")
+                raise ValueError("Completed sync runs are immutable; a completed run that was never "
+                                 f"published is published with --republish {resume}")
             start, end = date.fromisoformat(manifest["window_start"]), date.fromisoformat(manifest["window_end"])
             if state is not None and date.fromisoformat(state["window_end"]) >= end:
                 raise ValueError("Incomplete run was superseded by a completed sync; preserve its raw evidence")
@@ -383,7 +370,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
         else:
             start, end = _window(state, start, end, lookback_days)
             run_id = f"sync_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}_{uuid4().hex[:8]}"
-            run_dir = _safe_run(root, run_id)
+            run_dir = run_directory(root, run_id)
             run_dir.mkdir(parents=True, exist_ok=False)
             manifest_path = run_dir / "manifest.json"
             manifest = {"status": "incomplete", "run_id": run_id, "created_at_utc": utc_now(),
@@ -392,7 +379,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                         "max_records": max_records,
                         "mode": "publication_date_bounded_fallback_not_cdc", "pages": [],
                         "source": "OpenAlex works cursor API"}
-            _atomic_json(manifest_path, manifest)
+            _write_json(manifest_path, manifest)
         try:
             # Replay *every* checkpointed page against the live cursor sequence.
             # IDs/count/cursor must match; raw evidence is never replaced.
@@ -435,13 +422,13 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                         quarantine.parent.mkdir(parents=True, exist_ok=True)
                         os.replace(target, quarantine)
                         raise ValueError("Uncheckpointed orphan page quarantined; retry this run")
-                    _atomic_bytes(target, raw)
+                    atomic_write_bytes(target, raw)
                     checkpoint = {"file": file_name, "sha256": hashlib.sha256(raw).hexdigest(),
                                   "bytes": len(raw), "cursor_in": cursor, "cursor_out": next_cursor,
                                   "ids": ids, "retrieved_at_utc": utc_now()}
                     checkpoints.append(checkpoint)
                     manifest["expected_count"] = total
-                    _atomic_json(manifest_path, manifest)
+                    _write_json(manifest_path, manifest)
                 seen.update(ids)
                 for work in parse_list_response(payload).results:
                     rows.append(normalize_application_work(work, start, end, checkpoint["retrieved_at_utc"]))
@@ -469,7 +456,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             app_rows, retrieved = len(frame), len(rows)
             del frame, rows
             _return_freed_memory()
-            _atomic_json(run_dir / "application_manifest.json", {
+            _write_json(run_dir / "application_manifest.json", {
                 "status": "complete", "rows": app_rows, "sha256": app_hash,
                 "source_run": manifest["run_id"], "source_pages": len(checkpoints)})
             # Rebuild a full TF-IDF corpus; publish only the verified new index.
@@ -485,29 +472,182 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                 built = verify_index(index, works_path=original_works, web_dir=web_dir)
             manifest.pop("last_error", None)
             manifest.pop("failed_at_utc", None)
+            # Re-observing a past day can refresh the index but must not move the
+            # highest consecutively covered publication date backwards.
+            covered_end = max(end, date.fromisoformat(state["window_end"])) if state else end
             manifest.update({"status": "complete", "completed_at_utc": utc_now(),
+                             "covered_through": covered_end.isoformat(),
+                             "base_run": ({key: state[key] for key in ("run_id", "application_sha256")}
+                                          if state else None),
+                             "provenance": run_provenance({
+                                 "published_before": state["run_id"] if state else None,
+                                 "original_works_sha256": built["source"]["source_works_sha256"],
+                                 "web_manifest_sha256": built["source"]["web_manifest_sha256"]}),
                              "retrieved": retrieved, "unique_ids": len(seen), "application_rows": app_rows,
                              "changes": changes, "application_sha256": app_hash,
                              "index": str(index.resolve()),
                              "storage_bytes": sum(path.stat().st_size for path in run_dir.rglob("*") if path.is_file())})
-            _atomic_json(manifest_path, manifest)
-            # This single small pointer is the application transaction commit.
-            # Re-observing a past day can refresh the index but must not move the
-            # highest consecutively covered publication date backwards.
-            covered_end = max(end, date.fromisoformat(state["window_end"])) if state else end
-            _atomic_json(state_path, {"status": "complete", "run_id": manifest["run_id"],
-                                      "last_success_at_utc": manifest["completed_at_utc"],
-                                      "window_end": covered_end.isoformat(),
-                                      "application_works": str(app_path.resolve()),
-                                      "application_sha256": app_hash, "index": str(index.resolve()),
-                                      "application_rows": app_rows})
-            return manifest
+            _write_json(manifest_path, manifest)
         except Exception as exc:
             manifest["status"] = "incomplete"
             manifest["last_error"] = f"{type(exc).__name__}: {exc}"
             manifest["failed_at_utc"] = utc_now()
-            _atomic_json(manifest_path, manifest)
+            _write_json(manifest_path, manifest)
             raise
+        # The run is finished and immutable from here on. This single small
+        # pointer is the transaction commit; if writing it fails, the finished
+        # run is kept and recover_unpublished() can still publish it.
+        _publish(root, run_dir, manifest)
+        return manifest
+
+
+def _state_of(run_dir: Path, manifest: dict[str, Any], covered_through: str) -> dict[str, Any]:
+    """The ``state.json`` content that publishes this completed run."""
+    return {"status": "complete", "run_id": manifest["run_id"],
+            "last_success_at_utc": manifest["completed_at_utc"], "window_end": covered_through,
+            "application_works": str((run_dir / "application_works.parquet").resolve()),
+            "application_sha256": manifest["application_sha256"], "index": manifest["index"],
+            "application_rows": manifest["application_rows"]}
+
+
+def _publish(root: Path, run_dir: Path, manifest: dict[str, Any], covered_through: str | None = None) -> dict[str, Any]:
+    """Point ``state.json`` at a completed run; the store lock must be held."""
+    state = _state_of(run_dir, manifest, covered_through or manifest["covered_through"])
+    _write_json(root / STATE_FILE, state)
+    start, end = (date.fromisoformat(manifest[key]) for key in ("window_start", "window_end"))
+    _forget_rescans(root, [day for day in pending_rescans(root) if start <= day <= end])
+    return state
+
+
+def _unpublished(root: Path) -> list[tuple[Path, dict[str, Any]]]:
+    """Completed runs built on exactly the published state, newest first.
+
+    These are runs whose process stopped between finishing the run and moving
+    the pointer. A run built on anything else is never a candidate: a newer
+    snapshot was published after it and must not be replaced.
+    """
+    complete = completed_runs(root)
+    if (root / STATE_FILE).exists():
+        try:
+            state = load_state(root)
+        except SnapshotError:
+            return []  # read_snapshot reports it; publishing over it is a manual decision
+        base = {key: state.get(key) for key in ("run_id", "application_sha256")}
+    elif len(complete) == 1:
+        base = None  # the very first run finished but was never published
+    else:
+        return []
+    return [(run_directory(root, name), manifest) for name, manifest in reversed(list(complete.items()))
+            if "base_run" in manifest and manifest["base_run"] == base]
+
+
+def recover_unpublished(root: Path) -> dict[str, Any] | None:
+    """Publish a finished run whose process stopped before the pointer moved.
+
+    Returns the new state, or ``None`` when there is nothing to recover. The run
+    is verified again first; one that no longer verifies is left alone and
+    reported, and the published snapshot stays in use.
+    """
+    if not (root / "runs").is_dir() or not _unpublished(root):
+        return None  # the usual case: no lock needed, so a running sync is not disturbed
+    with _store_lock(root):
+        for run_dir, manifest in _unpublished(root):  # may have changed before the lock was taken
+            try:
+                verify_state(root, _state_of(run_dir, manifest, manifest["covered_through"]))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                print(f"Finished run {run_dir.name} was not published and cannot be recovered: {exc}",
+                      file=sys.stderr)
+                continue
+            return _publish(root, run_dir, manifest)
+    return None
+
+
+def republish(root: Path, run_id: str, *, execute: bool = False) -> dict[str, Any]:
+    """Publish a completed run by hand, after verifying it.
+
+    Allowed when the run was built on the snapshot that is published now, or
+    when there is no usable snapshot: ``state.json`` is missing, or what it
+    points to is damaged. A valid snapshot that the run was not built on is
+    newer and is never replaced. Going back to an older run moves the covered
+    date back too, so the next sync collects the difference again.
+    """
+    run_dir = run_directory(root, run_id)
+    manifest = read_json_object(run_dir / "manifest.json")
+    if manifest.get("status") != "complete":
+        raise ValueError(f"{run_id} is not a completed run; continue it with --resume")
+    with _store_lock(root):
+        snapshot = read_snapshot(root)
+        if snapshot.status and snapshot.status["run_id"] == run_id:
+            return {"run_id": run_id, "published": False, "note": "already the published run"}
+        if snapshot.status and manifest.get("base_run") != {
+                key: snapshot.status[key] for key in ("run_id", "application_sha256")}:
+            raise ValueError(f"{snapshot.status['run_id']} is published and valid, and {run_id} was not built on it; "
+                             "refusing to replace a newer snapshot")
+        covered = manifest.get("covered_through")
+        if covered is None:  # recorded since 2026-12; before that every run was published in turn
+            earlier = list(completed_runs(root).items())
+            position = [name for name, _ in earlier].index(run_id)
+            covered = max(item["window_end"] for _, item in earlier[:position + 1])
+        verify_state(root, _state_of(run_dir, manifest, covered))
+        result = {"run_id": run_id, "window_end": covered, "application_rows": manifest["application_rows"],
+                  "replaces": snapshot.status["run_id"] if snapshot.status else None,
+                  "replaced_snapshot": snapshot.state, "replaced_snapshot_problem": snapshot.reason,
+                  "published": execute}
+        if execute:
+            pointer = root / STATE_FILE
+            if snapshot.state == "invalid" and pointer.exists():
+                kept = root / f"state.invalid_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
+                atomic_write_bytes(kept, pointer.read_bytes())
+                result["kept_pointer"] = kept.name
+            _publish(root, run_dir, manifest, covered)
+        return result
+
+
+def _write_rescans(root: Path, days: dict[date, dict[str, Any]]) -> None:
+    _write_json(root / PENDING_FILE, {"days": {day.isoformat(): record for day, record in days.items()}})
+
+
+def _forget_rescans(root: Path, days: list[date]) -> None:
+    if days:
+        _write_rescans(root, {day: record for day, record in pending_rescans(root).items() if day not in days})
+
+
+def request_rescan(root: Path, day: date) -> None:
+    """Record that ``day`` must be re-observed, before the regular windows move coverage past it.
+
+    The request is kept apart from ``state.json``: the covered date alone cannot
+    show that a 1 January re-observation is still missing. It is removed when a
+    published run covers the day.
+    """
+    with _store_lock(root):
+        pending = pending_rescans(root)
+        if day not in pending:
+            _write_rescans(root, {**pending, day: {"requested_at_utc": utc_now(), "failed_attempts": 0}})
+
+
+def _record_rescan_failure(root: Path, day: date, error: Exception) -> None:
+    with _store_lock(root):
+        pending = pending_rescans(root)
+        record = pending.get(day, {"requested_at_utc": utc_now(), "failed_attempts": 0})
+        pending[day] = {**record, "failed_attempts": int(record.get("failed_attempts", 0)) + 1,
+                        "last_failed_at_utc": utc_now(), "last_error": f"{type(error).__name__}: {error}"}
+        _write_rescans(root, pending)
+
+
+def run_pending_rescans(root: Path, *, max_records: int, year_start_max_records: int,
+                        **options: Any) -> list[dict[str, Any]]:
+    """Re-observe every pending 1 January; a failure is recorded and stays pending."""
+    results = []
+    for day in pending_rescans(root):
+        try:
+            results.append(sync(root=root, start=day, end=day,
+                                max_records=day_cap(day, max_records, year_start_max_records), **options))
+        except Exception as exc:
+            _record_rescan_failure(root, day, exc)
+            raise RuntimeError(f"Re-observing {day} failed; the published coverage is unchanged and the day stays "
+                               f"pending. openalex-sync-if-due retries it at its next check, or run "
+                               f"openalex-sync-application --pending-rescans --execute") from exc
+    return results
 
 
 def year_start_rescan(start: date, end: date) -> date | None:
@@ -520,55 +660,19 @@ def year_start_rescan(start: date, end: date) -> date | None:
     return first if MIN_DATE <= first < start else None
 
 
-def read_sync_status(root: Path = DEFAULT_ROOT) -> dict[str, Any] | None:
-    state_path = root / "state.json"
-    if not state_path.is_file():
-        return None
+def invalid_snapshot_help(root: Path, reason: str | None) -> str:
+    """What is wrong with the published snapshot and which runs could replace it."""
     try:
-        state = _read_json(state_path)
-        if state.get("status") != "complete":
-            return None
-        path = Path(state["index"])
-        original = application_artifacts()["paper_discovery"]
-        if not path.is_dir() or not (path.resolve().is_relative_to(root.resolve()) or path == original):
-            return None
-        application = Path(state["application_works"])
-        if not application.resolve().is_relative_to(root.resolve()):
-            return None
-        run = _safe_run(root, state["run_id"])
-        manifest = _read_json(run / "manifest.json")
-        if manifest.get("status") != "complete" or file_sha256(application) != state["application_sha256"]:
-            return None
-        index_manifest = _read_json(path / "manifest.json")
-        if (index_manifest.get("status") != "complete"
-                or set(index_manifest.get("files", {})) != {"papers.parquet", "matrix.npz", "vectorizer.json"}):
-            return None
-        indexed_app_hash = index_manifest.get("source", {}).get("application_works_sha256")
-        if indexed_app_hash is not None and indexed_app_hash != state["application_sha256"]:
-            return None
-        for name, evidence in index_manifest.get("files", {}).items():
-            artifact = path / name
-            if (name not in {"papers.parquet", "matrix.npz", "vectorizer.json"}
-                    or not artifact.is_file() or artifact.stat().st_size != evidence["bytes"]
-                    or file_sha256(artifact) != evidence["sha256"]):
-                return None
-        indexed_app = index_manifest.get("stats", {}).get("indexed_application_works")
-        if indexed_app is None:
-            # Backward-compatible status for indexes built before this counter
-            # was recorded. Both source files were checksum-verified above.
-            app_ids = set(pd.read_parquet(application, columns=["work_id"]).work_id)
-            indexed = pd.read_parquet(path / "papers.parquet", columns=["work_id", "publication_year"])
-            # Historical research works win ID collisions and are dated no
-            # later than 2025; never count those rows as new application works.
-            indexed_app = int((indexed.work_id.isin(app_ids) & (indexed.publication_year >= 2026)).sum()) if app_ids else 0
-        if not isinstance(indexed_app, int) or indexed_app < 0:
-            return None
-        state["application_rows"] = int(manifest["application_rows"])
-        state["indexed_application_works"] = indexed_app
-        state["index_scope"] = index_manifest["scope"]
-        return state
-    except (OSError, ValueError, KeyError):
-        return None
+        usable = [name for name, manifest in reversed(list(completed_runs(root).items()))
+                  if (root / "runs" / name / "application_works.parquet").is_file()
+                  and Path(manifest["index"]).is_dir()]
+    except (OSError, ValueError, KeyError, TypeError):
+        usable = []  # a damaged manifest is the reason already reported
+    choices = (f"Completed runs that still have their store and index, newest first: {', '.join(usable[:5])}."
+               if usable else "No completed run still has its store and index; restore the sync folder from a backup.")
+    return (f"The published sync snapshot cannot be used: {reason}. Nothing was synchronized, because starting over "
+            f"would publish a store with only the most recent days. {choices} "
+            "Check one with: openalex-sync-application --republish RUN_ID (add --execute to publish it).")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -600,26 +704,61 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--window-records", type=int, default=20000,
                         help="Target works per window, grouped from live per-day counts; the index is "
                              "rebuilt once per window (regular syncs and backfills)")
-    parser.add_argument("--resume", metavar="RUN_ID")
+    parser.add_argument("--resume", metavar="RUN_ID", help="Continue an incomplete run")
+    parser.add_argument("--pending-rescans", action="store_true",
+                        help="Only re-observe the 1 January dates that an earlier run left pending")
+    parser.add_argument("--republish", metavar="RUN_ID",
+                        help="Verify a completed run and publish it without contacting OpenAlex: one that stopped "
+                             "before publication, or an earlier one when the published snapshot is damaged")
     parser.add_argument("--execute", action="store_true", help="Perform bounded API collection; default is dry run")
     args = parser.parse_args(argv)
     if args.window_records < 1:
         parser.error("--window-records must be positive")
     if not 1 <= args.year_start_max_records <= MAX_RECORDS_LIMIT:
         parser.error(f"--year-start-max-records must be between 1 and {MAX_RECORDS_LIMIT}")
-    state = read_sync_status(args.root)
-    if args.resume:
-        manifest = _read_json(_safe_run(args.root, args.resume) / "manifest.json")
+    explicit = [flag for flag, given in (("--resume", args.resume), ("--backfill", args.backfill),
+                                         ("--pending-rescans", args.pending_rescans),
+                                         ("--republish", args.republish)) if given]
+    if len(explicit) > 1 or (explicit and args.rescan_year_start):
+        parser.error(f"{' and '.join(explicit + ['--rescan-year-start'] * args.rescan_year_start)} "
+                     "cannot be combined")
+    if (args.pending_rescans or args.republish) and (args.from_date or args.to_date):
+        parser.error(f"{explicit[0]} does not take dates")
+    if args.republish:
+        try:
+            result = republish(args.root.resolve(), args.republish, execute=args.execute)
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            print(f"Cannot publish {args.republish}: {exc}", file=sys.stderr)
+            return 1
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.execute:
+        recovered = recover_unpublished(args.root.resolve())
+        if recovered:
+            print(json.dumps({"recovered_run": recovered["run_id"], "window_end": recovered["window_end"]}), flush=True)
+    snapshot = read_snapshot(args.root)
+    if snapshot.state == "invalid":
+        print(invalid_snapshot_help(args.root, snapshot.reason), file=sys.stderr)
+        return 1
+    state = snapshot.status
+    pending = pending_rescans(args.root)
+    if args.pending_rescans:
+        if not pending or not args.execute:
+            print(json.dumps({"pending_rescans": [str(day) for day in pending], "execute": args.execute}, indent=2))
+            return 0
+        start, end = min(pending), max(pending)
+    elif args.resume:
+        manifest = read_json_object(run_directory(args.root, args.resume) / "manifest.json")
         start, end = date.fromisoformat(manifest["window_start"]), date.fromisoformat(manifest["window_end"])
     else:
         start, end = _window(state, args.from_date, args.to_date, args.lookback_days)
-    rescan = (year_start_rescan(start, end)
-              if args.rescan_year_start and not args.resume and not args.backfill else None)
+    rescan = year_start_rescan(start, end) if args.rescan_year_start else None
     preview = {"mode": "publication_date_bounded_fallback_not_cdc", "from_date": str(start),
                "to_date": str(end), "filter": publication_filter(start, end),
-               "root": str(args.root), "max_records_per_day": args.max_records,
+               "root": str(args.root), "snapshot": snapshot.state, "max_records_per_day": args.max_records,
                "max_records_year_start": args.year_start_max_records,
                "year_start_rescan": str(rescan) if rescan else None,
+               "pending_rescans": [str(day) for day in pending],
                "execute": args.execute}
     client = None
     if args.backfill or args.execute:
@@ -635,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
         preview["backfill_windows"] = [
             {"from": str(a), "to": str(b), "works": sum(n for d, n in counts.items() if a <= d <= b)}
             for a, b in windows]
-    elif not args.resume:
+    elif not args.resume and not args.pending_rescans:
         preview["daily_windows"] = [str(day) for day in daily_windows(start, end, max_days=args.max_days)]
         preview["window_records"] = args.window_records  # days are grouped from live counts on --execute
     if not args.execute:
@@ -649,6 +788,8 @@ def main(argv: list[str] | None = None) -> int:
                "per_page": args.per_page, "max_records": args.max_records}
     if args.resume:
         results = [sync(start=start, end=end, resume=args.resume, **options)]
+    elif args.pending_rescans:
+        results = run_pending_rescans(year_start_max_records=args.year_start_max_records, **options)
     elif args.backfill:
         results = []
         for first, last in windows:
@@ -660,18 +801,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"window": f"{first}..{last}", "retrieved": results[-1]["retrieved"],
                               "application_rows": results[-1]["application_rows"]}), flush=True)
     else:
+        if rescan:
+            request_rescan(options["root"], rescan)  # survives a stop anywhere below
         results = sync_daily(start=start, end=end, max_days=args.max_days,
                              window_records=args.window_records,
                              year_start_max_records=args.year_start_max_records, **options)
-        if rescan:
-            # Coverage has already advanced; a failure here is reported but
-            # never moves the covered publication date backwards.
-            try:
-                results.append(sync(start=rescan, end=rescan, **{
-                    **options, "max_records": day_cap(rescan, args.max_records, args.year_start_max_records)}))
-            except Exception as exc:
-                raise RuntimeError(f"Re-observing {rescan} failed after the regular windows were committed; "
-                                   f"retry with --from-date {rescan} --to-date {rescan}") from exc
+        if args.rescan_year_start:
+            results += run_pending_rescans(year_start_max_records=args.year_start_max_records, **options)
     print(json.dumps([{"status": result["status"], "run_id": result["run_id"],
                        "window_end": result["window_end"], "retrieved": result["retrieved"],
                        "unique_ids": result["unique_ids"], "application_rows": result["application_rows"],

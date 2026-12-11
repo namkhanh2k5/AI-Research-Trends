@@ -9,9 +9,10 @@ import pytest
 from ai_research_trends.ml.quarterly_refresh import (_source_rows, covered_from, evaluate_candidate,
                                                      prior_quarter, run)
 from ai_research_trends.web.scheduled_sync import due, main as sync_if_due
+from ai_research_trends.web.sync_state import SyncSnapshot
 
 
-def test_fourteen_day_coverage_cadence(monkeypatch, capsys):
+def test_fourteen_day_coverage_cadence(tmp_path, monkeypatch, capsys):
     now = datetime.now(timezone.utc)
     today = now.date()
     recent = {"window_end": str(today - timedelta(days=13)), "last_success_at_utc": now.isoformat()}
@@ -21,10 +22,11 @@ def test_fourteen_day_coverage_cadence(monkeypatch, capsys):
     assert due(None, now)
     with pytest.raises(ValueError):
         due({"window_end": str(today + timedelta(days=1))}, now)
-    monkeypatch.setattr("ai_research_trends.web.scheduled_sync.read_sync_status", lambda _: recent)
+    monkeypatch.setattr("ai_research_trends.web.scheduled_sync.read_snapshot",
+                        lambda _: SyncSnapshot("valid", status=recent))
     monkeypatch.setattr("ai_research_trends.web.scheduled_sync.sync_main",
                         lambda _: pytest.fail("Sync must not run when not due"))
-    assert sync_if_due(["--execute"]) == 0
+    assert sync_if_due(["--root", str(tmp_path), "--execute"]) == 0
     assert '"due": false' in capsys.readouterr().out
 
 
@@ -41,21 +43,21 @@ def test_cadence_ignores_finish_time_and_partial_runs():
     assert due(stuck, datetime(2027, 1, 19, 20, 15, tzinfo=timezone.utc))
 
 
-def test_scheduler_forwards_due_run(monkeypatch):
+def test_scheduler_forwards_due_run(tmp_path, monkeypatch):
     called = []
-    monkeypatch.setattr("ai_research_trends.web.scheduled_sync.read_sync_status", lambda _: None)
     monkeypatch.setattr("ai_research_trends.web.scheduled_sync.sync_main",
                         lambda args: called.append(args) or 0)
-    assert sync_if_due(["--execute"]) == 0
+    root = ["--root", str(tmp_path)]  # nothing was ever published here
+    assert sync_if_due([*root, "--execute"]) == 0
     assert "--execute" in called[0] and "--max-days" in called[0]
     assert "--rescan-year-start" in called[0]
     assert called[0][called[0].index("--lookback-days") + 1] == "14"
     assert called[0][called[0].index("--year-start-max-records") + 1] == "60000"
     called.clear()
-    assert sync_if_due(["--execute", "--no-rescan-year-start"]) == 0
+    assert sync_if_due([*root, "--execute", "--no-rescan-year-start"]) == 0
     assert "--rescan-year-start" not in called[0]
     called.clear()
-    assert sync_if_due([]) == 0
+    assert sync_if_due(root) == 0
     assert not called
 
 
@@ -135,7 +137,15 @@ def test_quarterly_execute_requires_completed_sync_coverage(tmp_path):
     with pytest.raises(ValueError, match="entire prior quarter"):
         run(tmp_path / "sync", tmp_path / "integrated", tmp_path / "model",
             tmp_path / "out", date(2027, 1, 15), execute=True)
-    assert not (tmp_path / "out").exists()
+    assert [path.name for path in (tmp_path / "out").iterdir()] == [".refresh.lock"]
+
+
+def test_quarterly_execute_reports_a_damaged_snapshot(tmp_path):
+    sync = tmp_path / "sync"
+    sync.mkdir()
+    (sync / "state.json").write_text("{")
+    with pytest.raises(ValueError, match="snapshot cannot be used: state.json is unreadable"):
+        run(sync, tmp_path / "integrated", tmp_path / "model", tmp_path / "out", date(2027, 1, 15), execute=True)
 
 
 def test_candidate_is_judged_on_the_recent_holdout():

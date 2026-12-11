@@ -14,6 +14,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -23,13 +24,18 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import f1_score
 
+from ai_research_trends.file_io import atomic_write_bytes, file_sha256
 from ai_research_trends.ml.final_experiments import INTEGRATED
-from ai_research_trends.ml.model_activation import active_model, promote, rollback, verify_candidate
+from ai_research_trends.ml.model_activation import (
+    active_model, model_lock, promote, promote_locked, rollback, verify_candidate,
+)
 from ai_research_trends.ml.integrate_topic_data import near_cross_period_risks, quality_status
 from ai_research_trends.ml.topic_final_validation import make_pipeline
 from ai_research_trends.ml.topic_pilot import clean_text, title_key
-from ai_research_trends.preprocessing.validate_tables import file_sha256
-from ai_research_trends.web.sync import DEFAULT_ROOT, read_sync_status
+from ai_research_trends.provenance import run_provenance
+from ai_research_trends.web.sync_state import (
+    DEFAULT_ROOT, contiguous_coverage_start, published_runs, read_snapshot,
+)
 
 _REPOSITORY = Path(__file__).resolve().parents[3]
 # Absolute, so the web app finds the active model whatever folder it starts from.
@@ -57,27 +63,16 @@ def prior_quarter(today: date) -> tuple[date, date]:
     return date(end.year, 1 + 3 * ((end.month - 1) // 3), 1), end
 
 
-def covered_from(sync_root: Path) -> date | None:
-    """First date of the contiguous completed coverage that ends at the latest date.
+def covered_from(sync_root: Path, run_id: str | None = None) -> date | None:
+    """First date of the contiguous published coverage that ends at the latest date.
 
-    Completed run windows are merged; a gap (for example while an earlier range
-    is still being backfilled) cuts coverage at the gap instead of hiding it.
+    The windows of the runs behind the published store (``run_id``) are merged;
+    a gap (for example while an earlier range is still being backfilled) cuts
+    coverage at the gap instead of hiding it.
     """
-    windows = []
-    for path in (sync_root / "runs").glob("sync_*/manifest.json"):
-        manifest = json.loads(path.read_text())
-        if manifest.get("status") == "complete":
-            windows.append((date.fromisoformat(manifest["window_start"]),
-                            date.fromisoformat(manifest["window_end"])))
-    if not windows:
-        return None
-    windows.sort()
-    first, last = windows[0]
-    for start, end in windows[1:]:
-        if start > last + timedelta(days=1):
-            first = start
-        last = max(last, end)
-    return first
+    return contiguous_coverage_start([
+        (date.fromisoformat(manifest["window_start"]), date.fromisoformat(manifest["window_end"]))
+        for manifest in published_runs(sync_root, run_id).values()])
 
 
 def _quarter_name(start: date, end: date) -> str:
@@ -106,11 +101,7 @@ def missed_quarters(output_root: Path, before: date) -> list[tuple[date, date]]:
 
 
 def _write_json_atomic(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=".tmp_", delete=False) as stream:
-        json.dump(payload, stream, indent=2)
-        stream.write("\n")
-    Path(stream.name).replace(path)
+    atomic_write_bytes(path, (json.dumps(payload, indent=2) + "\n").encode())
 
 
 def _source_rows(train: pd.DataFrame, application: pd.DataFrame,
@@ -305,6 +296,22 @@ def evaluate_promotion(candidate, incumbent, calibration: pd.DataFrame,
 def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
         as_of: date, *, execute: bool = False, promote_on_pass: bool = False,
         web_dir: Path | None = None) -> dict:
+    """Attempt the quarter before ``as_of`` once, or preview it without ``execute``.
+
+    An executed attempt holds the model lock from its first check to the pointer
+    change, so a timer and a manual command can neither train the same quarter
+    twice nor move the active pointer underneath each other.
+    """
+    if not execute:
+        return _run(sync_root, integrated, base_dir, output_root, as_of, execute=False,
+                    promote_on_pass=promote_on_pass, web_dir=web_dir)
+    with model_lock(output_root):
+        return _run(sync_root, integrated, base_dir, output_root, as_of, execute=True,
+                    promote_on_pass=promote_on_pass, web_dir=web_dir)
+
+
+def _run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path, as_of: date, *,
+         execute: bool, promote_on_pass: bool, web_dir: Path | None) -> dict:
     start, end = prior_quarter(as_of)
     run_dir = output_root / _quarter_name(start, end)
     skip_path = _skip_record(output_root, start, end)
@@ -334,10 +341,14 @@ def run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path,
         return preview
     if promote_on_pass and web_dir is None:
         raise ValueError("Web package path required for automatic promotion")
-    state = read_sync_status(sync_root)
+    snapshot = read_snapshot(sync_root)
+    if snapshot.state == "invalid":
+        raise ValueError(f"The published sync snapshot cannot be used: {snapshot.reason}")
+    state = snapshot.status
     if state is None or date.fromisoformat(state["window_end"]) < end:
         # Transient: the 14-day sync may not have reached the quarter end yet.
-        raise ValueError("Application sync has not covered the entire prior quarter")
+        raise ValueError("Application sync has not covered the entire prior quarter"
+                         + (" (nothing has been synchronized yet)" if state is None else ""))
     try:
         return _attempt(sync_root, integrated, base_dir, output_root, start, end, state,
                         preview, run_dir, promote_on_pass=promote_on_pass, web_dir=web_dir)
@@ -378,7 +389,7 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
         raise ValueError("Application source checksum mismatch")
     # Raises on a corrupt pointer: never train against an unknown incumbent.
     active = active_model(output_root, web_dir)
-    first = covered_from(sync_root)
+    first = covered_from(sync_root, state.get("run_id"))
     if first is None or first > start:
         # The collector never backfills automatically, so this cannot heal by retrying.
         raise RefreshSkipped(f"Application sync coverage starts {first}, after the "
@@ -443,12 +454,16 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
                   "web_manifest_sha256": manifest["web_manifest_sha256"],
                   "files": files, "historical_training_years": "2020-2025",
                   "promotion_requested": promote_on_pass,
-                  "activation_state": "read_active_json_pointer"}
+                  "activation_state": "read_active_json_pointer",
+                  "provenance": run_provenance({
+                      "application_sync_run": state.get("run_id"),
+                      "integrated_split": integrated.name, "baseline_model": base_dir.name,
+                      "incumbent_model": incumbent_info["incumbent_model_version"]})}
         (stage / "manifest.json").write_text(json.dumps(result, indent=2) + "\n")
         stage.rename(run_dir)
     if promote_on_pass and metrics["promotion_gate_passed"]:
         verify_candidate(run_dir, web_dir)
-        promote(output_root, run_dir, web_dir)
+        promote_locked(output_root, run_dir, web_dir)
     return {**result, "deployed": promote_on_pass and metrics["promotion_gate_passed"],
             "output_dir": str(run_dir)}
 
@@ -473,17 +488,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.promote or args.rollback:
         if args.execute or args.promote_on_pass:
             parser.error("--promote/--rollback cannot be combined with --execute or --promote-on-pass")
+        if args.promote and Path(args.promote).name != args.promote:
+            parser.error("--promote takes a candidate folder name, not a path")
+    try:
         if args.promote:
-            if Path(args.promote).name != args.promote:
-                parser.error("--promote takes a candidate folder name, not a path")
             result = promote(args.output_root, args.output_root / args.promote, args.web_dir)
-        else:
+        elif args.rollback:
             result = rollback(args.output_root, args.web_dir)
-        print(json.dumps(result, indent=2))
-        return 0
-    print(json.dumps(run(args.sync_root, args.integrated, args.base_model, args.output_root,
+        else:
+            result = run(args.sync_root, args.integrated, args.base_model, args.output_root,
                          args.as_of, execute=args.execute, promote_on_pass=args.promote_on_pass,
-                         web_dir=args.web_dir), indent=2))
+                         web_dir=args.web_dir)
+    except RuntimeError as exc:  # another command holds the model lock
+        print(exc, file=sys.stderr)
+        return 1
+    print(json.dumps(result, indent=2))
     return 0
 
 

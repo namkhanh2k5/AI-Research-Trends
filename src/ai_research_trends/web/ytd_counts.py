@@ -13,8 +13,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
-import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -23,6 +21,8 @@ import yaml
 
 from ai_research_trends.config import FIXED_CORPUS
 from ai_research_trends.crawling.openalex_client import OpenAlexClient
+from ai_research_trends.file_io import atomic_write_bytes
+from ai_research_trends.provenance import run_provenance
 
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_ROOT = ROOT / "data/application/ytd_counts"
@@ -47,14 +47,6 @@ def periods(as_of: date) -> dict[str, tuple[date, date]]:
 
 def _short(topic_id: str) -> str:
     return str(topic_id).rsplit("/", 1)[-1]
-
-
-def _atomic_write(path: Path, content: bytes) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False, prefix=f".{path.name}.") as handle:
-        handle.write(content)
-        temp = Path(handle.name)
-    os.replace(temp, path)
 
 
 def _dump(value: Any) -> bytes:
@@ -84,7 +76,7 @@ def collect(root: Path, *, as_of: date, client: OpenAlexClient, topic_ids: list[
         for kind, params in requests.items():
             raw = client.request("works", params).content
             path = run_dir / "raw" / f"{name}_{kind}.json"
-            _atomic_write(path, raw)
+            atomic_write_bytes(path, raw)
             files[str(path.relative_to(run_dir))] = hashlib.sha256(raw).hexdigest()
             payloads[kind] = json.loads(raw)
         total = payloads["total"]["meta"]["count"]
@@ -98,14 +90,15 @@ def collect(root: Path, *, as_of: date, client: OpenAlexClient, topic_ids: list[
     previous_year = as_of.year - 1
     raw = client.request("works", {"filter": period_filter(date(previous_year, 1, 1), date(previous_year, 12, 31)),
                                    "per_page": 1}).content
-    _atomic_write(run_dir / "raw" / "previous_full_year_total.json", raw)
+    atomic_write_bytes(run_dir / "raw" / "previous_full_year_total.json", raw)
     files["raw/previous_full_year_total.json"] = hashlib.sha256(raw).hexdigest()
     summary["previous_full_year"] = {"year": previous_year, "works": json.loads(raw)["meta"]["count"]}
     summary_bytes = _dump(summary)
-    _atomic_write(run_dir / "summary.json", summary_bytes)
+    atomic_write_bytes(run_dir / "summary.json", summary_bytes)
     files["summary.json"] = hashlib.sha256(summary_bytes).hexdigest()
-    _atomic_write(run_dir / "manifest.json", _dump({"status": "complete", "files": files}))
-    _atomic_write(root / "latest.json", _dump({"run": run_dir.name}))
+    atomic_write_bytes(run_dir / "manifest.json", _dump({"status": "complete", "files": files,
+                                                         "provenance": run_provenance()}))
+    atomic_write_bytes(root / "latest.json", _dump({"run": run_dir.name}))
     return summary
 
 
