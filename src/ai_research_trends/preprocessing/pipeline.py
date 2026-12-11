@@ -33,6 +33,7 @@ from ai_research_trends.preprocessing.validate_tables import (
     validate_output_directory,
     validate_rows,
 )
+from ai_research_trends.provenance import run_provenance
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -310,6 +311,7 @@ def process_collection(
             "observation_time_utc": manifest["completed_at_utc"],
             "source_code_sha256": _source_code_sha256(),
             "git_head_at_processing": _git_head(),
+            "provenance": run_provenance({"collection": manifest["run_id"]}),
             "sampling_weight_interpretation": "nominal N_h/n_h; uniform OpenAlex inclusion is unverified",
             "inputs": {
                 name: {"path": str(path.resolve()), "sha256": file_sha256(path)}

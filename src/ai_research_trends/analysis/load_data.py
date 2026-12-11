@@ -14,6 +14,7 @@ from ai_research_trends.preprocessing.schemas import SCHEMAS
 from ai_research_trends.preprocessing.validate_tables import (
     file_sha256,
     validate_output_directory,
+    verified_processing_source,
 )
 
 
@@ -25,8 +26,7 @@ def load_verified_tables(
     if manifest.get("status") != "complete" or manifest.get("complete") is not True:
         raise ValueError("Phase 3 manifest is not complete")
     for name, record in manifest["inputs"].items():
-        if file_sha256(Path(record["path"])) != record["sha256"]:
-            raise ValueError(f"Phase 3 input hash mismatch: {name}")
+        verified_processing_source(name, record, processed_dir, manifest)
     for key, path in (("plan", plan_path), ("population", population_path), ("config", config_path)):
         if file_sha256(path) != manifest["inputs"][key]["sha256"]:
             raise ValueError(f"Supplied {key} does not match the Phase 3 manifest")

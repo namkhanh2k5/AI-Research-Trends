@@ -20,6 +20,7 @@ from ai_research_trends.analysis.report import published_tables_base, render_rep
 from ai_research_trends.analysis.validation import validate_analytical_results, verify_run
 from ai_research_trends.analysis.visualization import make_figures
 from ai_research_trends.preprocessing.validate_tables import file_sha256
+from ai_research_trends.provenance import run_provenance
 
 
 GRAINS = {
@@ -140,6 +141,7 @@ def analyze(
             "inputs": {name: {"path": str(path.resolve()), "sha256": file_sha256(path)}
                        for name, path in inputs.items()},
             "outputs": files, "validation": checks,
+            "provenance": run_provenance({"processed_tables": processed_dir.name, "collection": source_run}),
         }
         (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         stage.replace(output_dir)
