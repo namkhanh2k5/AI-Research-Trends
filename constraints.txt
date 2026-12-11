@@ -1,0 +1,25 @@
+# Versions the dashboard and the topic model were tested with.
+#
+#   python -m pip install -c constraints.txt -e ".[web]"
+#
+# models/topic_placement_v2/model.joblib was saved with scikit-learn 1.9.1.
+# scikit-learn does not guarantee that a saved model loads or predicts the same
+# in another version, so change that pin only together with a new model bundle.
+# tests/integration/test_fixed_predictions.py checks known drafts against it.
+#
+# numpy 2.5 and scipy 1.18 need Python 3.12; Python 3.11 uses the last releases
+# that support it.
+scikit-learn==1.9.1
+joblib==1.6.0
+threadpoolctl==3.7.0
+numpy==2.5.4; python_version >= "3.12"
+numpy==2.4.6; python_version < "3.12"
+scipy==1.18.1; python_version >= "3.12"
+scipy==1.17.1; python_version < "3.12"
+pandas==2.3.3
+pyarrow==21.0.0
+streamlit==1.66.1
+plotly==7.1.0
+requests==2.34.2
+python-dotenv==1.2.4
+PyYAML==6.0.3

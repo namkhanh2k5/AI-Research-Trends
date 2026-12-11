@@ -11,9 +11,6 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import yaml
@@ -362,6 +359,11 @@ def main(argv: list[str]|None=None) -> int:
                           "openalex_primary_topic":sample.primary_topic_id.tolist()})
     for name,frame in (("blind_annotation_template",annotation),("restricted_answer_key",answers)):
         path=args.output_dir/f"{name}.csv"; _write_csv(frame,path); outputs[name]={"path":str(path),"sha256":file_sha256(path),"rows":len(frame)}
+    # Imported here: the model service imports this module and must not need Matplotlib.
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     fig,ax=plt.subplots(figsize=(9,5)); top=audits["topic_summary"].nlargest(25,"sample_works")
     ax.barh(top.topic_name.iloc[::-1],top.sample_works.iloc[::-1]); ax.set_xlabel("Sampled works (not population counts)")
     fig.tight_layout(); fig.savefig(args.output_dir/"topic_support.png",dpi=170); plt.close(fig)
