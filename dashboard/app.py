@@ -11,8 +11,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from ai_research_trends.web.service import artifact_paths, model_activation_status, sync_status
-from ai_research_trends.web.ui import STYLE, human_date, human_time, research, since
+from ai_research_trends.web.service import artifact_paths, model_activation_status, sync_snapshot
+from ai_research_trends.web.ui import STYLE, human_date, human_time, md_escape, research, since
 
 LOGO = Path(__file__).parent / "assets" / "logo.svg"
 
@@ -27,6 +27,7 @@ def pages() -> dict[str, list]:
         ],
         "Your research": [
             st.Page("views/classify.py", title="Classify My Research", icon=":material/edit_note:"),
+            st.Page("views/reading_list.py", title="Reading List", icon=":material/bookmarks:"),
         ],
         "About": [
             st.Page("views/methodology.py", title="Methodology & Model Evaluation", icon=":material/science:"),
@@ -38,7 +39,8 @@ def data_status() -> None:
     """Sync freshness and active model, below the navigation."""
     with st.sidebar.container(border=True):
         st.markdown("**Data status**")
-        status = sync_status()
+        snapshot = sync_snapshot()
+        status = snapshot.status
         if status:
             if status["stale"]:
                 st.badge("Sync overdue", icon=":material/warning:", color="orange")
@@ -53,6 +55,9 @@ def data_status() -> None:
                        f"Discovery: {scope}")
             if status["stale"]:
                 st.warning("Application sync is stale; displayed index is the last verified version.")
+        elif snapshot.state == "invalid":
+            st.badge("Sync data damaged", icon=":material/error:", color="red")
+            st.caption(f"{md_escape(snapshot.reason)}  \nSynced works are hidden · historical sample only")
         else:
             st.badge("Not synced", icon=":material/sync_disabled:", color="gray")
             st.caption("Application sync: never completed · historical sample only")

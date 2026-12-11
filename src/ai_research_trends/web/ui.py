@@ -17,8 +17,10 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.evidence import ROOT
+from ai_research_trends.web.reading_list import ReadingList
 from ai_research_trends.web.service import (artifact_paths, doi_url, load_discovery, load_model, load_research,
                                             load_synced_works)
+from ai_research_trends.web.sync_state import SyncSnapshot
 from ai_research_trends.web.ytd_counts import change_percent, load_latest
 
 # Translucent greys keep cards readable in both the light and the dark theme.
@@ -66,6 +68,46 @@ def synced_works(path: str, sha256: str):
 @st.cache_data(ttl=600, show_spinner=False)
 def ytd_snapshot() -> dict | None:
     return load_latest()
+
+
+# ---------------------------------------------------------------- session state
+
+def remember(key: str, default, options=None) -> None:
+    """Keep a widget's value while the user is on another page.
+
+    Streamlit forgets the value of a widget that is not drawn, so leaving a page would reset every input
+    bound to it. A plain session key keeps a copy, and the widget gets it back only when its own value is
+    missing, so the browser's latest input is never overwritten during normal use.
+    """
+    copy = f"kept_{key}"
+    if key in st.session_state:
+        st.session_state[copy] = st.session_state[key]
+        return
+    value = st.session_state.get(copy, default)
+    st.session_state[key] = value if options is None or value in options else default
+
+
+def forget(*keys: str) -> None:
+    for key in keys:
+        st.session_state.pop(key, None)
+        st.session_state.pop(f"kept_{key}", None)
+
+
+def reading_list() -> ReadingList:
+    """The visitor's saved papers; they last as long as the browser session."""
+    return st.session_state.setdefault("reading_list", {})
+
+
+# Inputs of Paper Explorer; its topic filter is the same for both sources.
+PAPER_FILTERS = ("paper_keyword", "paper_topic", "paper_year", "paper_month", "paper_type", "paper_oa",
+                 "paper_page")
+
+
+def open_papers_on(topic_id: str) -> None:
+    """Go to Paper Explorer with only this topic selected; the visitor can change or clear it there."""
+    forget(*PAPER_FILTERS)
+    st.session_state["paper_topic"] = topic_id
+    st.switch_page("views/papers.py")
 
 
 # ---------------------------------------------------------------- text
@@ -123,6 +165,17 @@ def caption(scope: str, detail: str = "") -> None:
 def header(title: str, subtitle: str) -> None:
     st.title(title)
     st.write(subtitle)
+
+
+def sync_unavailable(snapshot: SyncSnapshot) -> None:
+    """Explain why there are no synced works: never collected, or collected but damaged."""
+    if snapshot.state == "invalid":
+        st.error(f"Synced works are not shown because the local sync data failed verification: "
+                 f"{md_escape(snapshot.reason)}. The original sample is not affected. Run "
+                 "`openalex-sync-if-due` in the repository for repair options.")
+    else:
+        st.info("No synced works yet: this copy has never been synchronized with OpenAlex. Only the original "
+                "2020–2025 sample is available.")
 
 
 def chart(fig, title: str, *, years: bool = True, height: int = 340) -> None:
@@ -188,6 +241,10 @@ def show_brief(brief: dict, names: dict[str, str]) -> None:
     st.caption(f"OpenAlex {brief['topic_id']} · primary subfield {brief['parent_subfield']} · "
                f"scope: {brief['scope_status']}")
     st.write(brief["official_description"])
+    if st.button("Find papers on this topic", type="primary", icon=":material/search:",
+                 key=f"find_papers_{brief['topic_id']}",
+                 help="Opens Paper Explorer with this topic already selected."):
+        open_papers_on(brief["topic_id"])
     a, b, c = st.columns(3)
     a.metric("Primary-topic sample works", f"{brief['sample_primary_topic_works']:,}")
     b.metric("Any-topic sample works", f"{brief['sample_any_topic_works']:,}")

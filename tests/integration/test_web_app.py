@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from ai_research_trends.web.sync_state import SyncSnapshot
 from ai_research_trends.web.service import (
     artifact_paths, classify, discovery_path, doi_url, draft_fingerprint, load_research,
     topic_brief, validate_draft,
@@ -57,6 +58,7 @@ def test_no_automatic_placement():
 # Page files registered by st.navigation in dashboard/app.py, relative to that script.
 VIEWS = {"Research Landscape": "views/landscape.py", "Topic Explorer": "views/topics.py",
          "Classify My Research": "views/classify.py", "Paper Explorer": "views/papers.py",
+         "Reading List": "views/reading_list.py",
          "Methodology & Model Evaluation": "views/methodology.py", "Home": "views/home.py"}
 
 
@@ -180,7 +182,7 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch, require_lfs)
     from ai_research_trends.web import service
 
     works = tmp_path / "application_works.parquet"
-    pd.DataFrame([{"work_id": f"https://openalex.org/W{i}", "title": f"Synced segmentation paper {i}",
+    pd.DataFrame([{"work_id": f"https://openalex.org/W{i + 1}", "title": f"Synced segmentation paper {i}",
                    "abstract": None, "publication_date": "2026-01-01" if i == 0 else f"2026-0{1 + i % 3}-15",
                    "publication_year": 2026,
                    "work_type": "article", "doi": None, "primary_topic_id": "https://openalex.org/T10052",
@@ -189,7 +191,7 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch, require_lfs)
     status = {"application_works": str(works), "application_sha256": "fixture", "window_end": "2026-03-31",
               "application_rows": 25, "indexed_application_works": 25, "stale": False,
               "hours_since_success": 1.0, "last_success_at_utc": "2026-04-01T00:00:00+00:00"}
-    monkeypatch.setattr(service, "sync_status", lambda: status)
+    monkeypatch.setattr(service, "sync_snapshot", lambda: SyncSnapshot("valid", status=status))
     app = AppTest.from_file(str(Path(__file__).resolve().parents[2] / "dashboard" / "app.py"), default_timeout=40).run()
     app.switch_page(VIEWS["Paper Explorer"]).run()
     app.segmented_control(key="paper_source").set_value("synced").run()
@@ -201,6 +203,10 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch, require_lfs)
         "Dated 1 January 2026 · mostly year-only"]
     app.selectbox(key="paper_month").set_value("2026-02").run()
     assert any("8 matching synced works" in caption.value for caption in app.caption)
-    monkeypatch.setattr(service, "sync_status", lambda: None)
+    monkeypatch.setattr(service, "sync_snapshot", lambda: SyncSnapshot("missing"))
     app.run()
-    assert any("No verified synced works" in info.value for info in app.info)
+    assert any("never been synchronized" in info.value for info in app.info) and not app.error
+    monkeypatch.setattr(service, "sync_snapshot", lambda: SyncSnapshot("invalid", reason="checksum differs"))
+    app.run()
+    assert any("failed verification: checksum differs" in error.value for error in app.error)
+    assert not any("never been synchronized" in info.value for info in app.info)

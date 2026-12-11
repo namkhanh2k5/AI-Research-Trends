@@ -5,20 +5,22 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.service import topic_brief
-from ai_research_trends.web.ui import chart, header, research_data, show_brief, ytd_period, ytd_snapshot
+from ai_research_trends.web.ui import chart, header, remember, research_data, show_brief, ytd_period, ytd_snapshot
 
 data = research_data()
 header("Topic Explorer", "Browse native OpenAlex topics directly—no model or draft required.")
 items = data.get_topics()
 names = {item["topic_id"]: item["official_name"] for item in items}
-selected = st.selectbox("Choose a topic", items, format_func=lambda t: f"{t['official_name']} ({t['topic_id']})")
+remember("topic_choice", items[0]["topic_id"], list(names))
+selected = st.selectbox("Choose a topic", list(names), format_func=lambda topic: f"{names[topic]} ({topic})",
+                        key="topic_choice")
 brief_tab, compare_tab = st.tabs(["Topic brief", "Compare two topics"])
 with brief_tab:
-    show_brief(topic_brief(data, selected["topic_id"]), names)
+    show_brief(topic_brief(data, selected), names)
 with compare_tab:
-    other = st.selectbox("Second topic", [t for t in items if t != selected], format_func=lambda t: t["official_name"])
-    first = topic_brief(data, selected["topic_id"])
-    second = topic_brief(data, other["topic_id"])
+    other = st.selectbox("Second topic", [topic for topic in names if topic != selected], format_func=names.get)
+    first = topic_brief(data, selected)
+    second = topic_brief(data, other)
     comparison = pd.DataFrame([
         {"topic": item["official_name"], "primary_topic_sample_works": item["sample_primary_topic_works"],
          "any_topic_sample_works": item["sample_any_topic_works"],
