@@ -155,8 +155,9 @@ def _checkpoint_pages(run_dir: Path, manifest: dict, client: OpenAlexClient,
                 raise ValueError("Seeded sample membership changed on resume; raw evidence preserved")
 
 
-def _finalize(run_dir: Path, interim_dir: Path, manifest: dict) -> None:
-    raw_rows=[]; unique={}; repeats=0
+def final_rows(run_dir: Path, manifest: dict) -> tuple[list[dict],list[dict]]:
+    """Rows of works.jsonl and of the interim records.jsonl, rebuilt from the saved pages."""
+    raw_rows=[]; unique={}
     for index,stratum in enumerate(manifest["strata"]):
         for page in sorted(stratum["pages"],key=lambda row:row["page_number"]):
             path=run_dir/f"stratum_{index:03d}"/f"page_{page['page_number']:03d}.json"
@@ -169,9 +170,7 @@ def _finalize(run_dir: Path, interim_dir: Path, manifest: dict) -> None:
             for work in envelope.results:
                 wid=canonical_work_id(work["id"])
                 raw_rows.append(work)
-                if wid in unique:
-                    repeats+=1
-                    continue
+                if wid in unique: continue
                 unique[wid]={"work":work,"provenance":{
                     "dataset_origin":"targeted_ml_expansion","collection_run_id":manifest["run_id"],
                     "retrieved_at_utc":page["retrieved_at_utc"],"source_query":page["params"],
@@ -182,13 +181,18 @@ def _finalize(run_dir: Path, interim_dir: Path, manifest: dict) -> None:
                     "source_group":stratum["source_group"]}}
     if len(raw_rows)!=manifest["planned_raw_records"]:
         raise ValueError("Collected records do not match planned raw count")
+    return raw_rows,list(unique.values())
+
+
+def _finalize(run_dir: Path, interim_dir: Path, manifest: dict) -> None:
+    raw_rows,interim_rows=final_rows(run_dir,manifest)
     raw_jsonl=run_dir/"works.jsonl";interim_jsonl=interim_dir/"records.jsonl"
     if raw_jsonl.exists() or interim_jsonl.exists(): raise FileExistsError("Final output exists")
     _write_jsonl_atomic(raw_jsonl,raw_rows)
-    _write_jsonl_atomic(interim_jsonl,list(unique.values()))
+    _write_jsonl_atomic(interim_jsonl,interim_rows)
     manifest.update({"status":"complete","complete":True,"completed_at_utc":utc_now(),
-        "raw_records":len(raw_rows),"unique_collected_work_ids":len(unique),
-        "duplicate_ids_across_strata":repeats,
+        "raw_records":len(raw_rows),"unique_collected_work_ids":len(interim_rows),
+        "duplicate_ids_across_strata":len(raw_rows)-len(interim_rows),
         "raw_jsonl_sha256":file_sha256(raw_jsonl),"raw_jsonl_bytes":raw_jsonl.stat().st_size,
         "interim_jsonl_sha256":file_sha256(interim_jsonl),"interim_jsonl_bytes":interim_jsonl.stat().st_size,
         "raw_jsonl_path":str(raw_jsonl),"interim_jsonl_path":str(interim_jsonl),

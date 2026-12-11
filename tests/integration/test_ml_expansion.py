@@ -221,9 +221,31 @@ def test_local_finalization_and_read_only_verifier_detect_corrupt_raw_page(tmp_p
     path=root/"manifest.json";path.write_text(json.dumps(manifest))
     result=verify(path)
     assert result["valid"] and result["verified_pages"]==1 and result["unique_work_ids"]==1
+    assert result["interim_file"]=="present"
+    records=interim/"records.jsonl";stored=records.read_bytes()
+    records.write_bytes(stored+b"\n")
+    with pytest.raises(ValueError,match="Interim JSONL checksum"):
+        verify(path)
+    records.unlink()  # as in the repository, which no longer keeps the interim copy
+    result=verify(path)
+    assert result["valid"] and result["interim_file"]=="rebuilt_from_verified_pages"
+    assert not records.exists()
+    path.write_text(json.dumps({**manifest,"interim_jsonl_sha256":"0"*64}))
+    with pytest.raises(ValueError,match="Interim JSONL checksum"):
+        verify(path)
+    path.write_text(json.dumps(manifest))
     page.write_text(page.read_text()+" ")
     with pytest.raises(ValueError,match="checksum"):
         verify(path)
+
+
+def test_retained_expansion_run_verifies(require_lfs,monkeypatch):
+    root=Path(__file__).resolve().parents[2]
+    run=Path("data/raw/openalex_ml_expansion/ml_expansion_20261101T052506Z")
+    require_lfs(root/run/"works.jsonl")
+    monkeypatch.chdir(root)
+    result=verify(run/"manifest.json")
+    assert result["raw_records"]==result["unique_work_ids"]==2515 and result["verified_pages"]==80
 
 
 def test_duplicate_new_identity_keeps_only_earliest_version():
