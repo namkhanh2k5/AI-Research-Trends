@@ -1,11 +1,13 @@
 """Opt-in real-browser E2E against verified local artifacts and a running Streamlit server.
 
 Run: AI_TRENDS_RUN_BROWSER_TESTS=1 pytest -q tests/browser/test_live_app.py
-This suite never reads the 2025 test table or sends an OpenAlex request.
+This suite never reads the 2025 test table or sends an OpenAlex request. CI runs it
+against an app without synced works, so no test may depend on a sync snapshot.
 """
 
 from __future__ import annotations
 
+import csv
 import os
 import re
 import socket
@@ -22,6 +24,9 @@ from ai_research_trends.web.service import artifact_paths
 playwright = pytest.importorskip("playwright.sync_api")
 
 URL = os.environ.get("AI_TRENDS_BROWSER_URL", "http://127.0.0.1:8501")
+# The first search in a fresh server verifies the whole index, which takes far longer than the
+# default 5 seconds once it includes a year of synced works.
+playwright.expect.set_options(timeout=60_000)
 TITLE = "Interpretable medical image segmentation with neural networks"
 ABSTRACT = (
     "This synthetic demonstration draft studies convolutional neural networks for medical image "
@@ -88,6 +93,50 @@ def test_real_confirmation_stale_state_and_navigation(browser):
     navigate(page, "Topic Explorer")
     navigate(page, "Classify My Research")
     playwright.expect(page.get_by_text("Model status:", exact=False)).to_have_count(0)
+    page.close()
+
+
+def test_thesis_topic_to_reading_list(browser):
+    """The main use: example topic on Home, its papers, three saved papers, CSV."""
+    page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    page.goto(URL)
+    page.get_by_role("button", name="Open the example: Medical Image Segmentation").click()
+    playwright.expect(page.get_by_role("heading", name="Medical Image Segmentation Techniques")).to_be_visible()
+    page.get_by_role("button", name="Find papers on this topic").click()
+    playwright.expect(page.get_by_role("heading", name="Paper Explorer", exact=True)).to_be_visible()
+    playwright.expect(page.get_by_text("466 matching sampled works", exact=False)).to_be_visible()
+    for name, unused in (("Year", "All years"), ("Work type", "All types"), ("OA status", "All statuses")):
+        field = page.get_by_role("combobox", name=name, exact=True)
+        shown = field.input_value() or field.get_attribute("placeholder") or field.inner_text()
+        assert shown == unused, (name, shown)
+
+    page.get_by_label("Title keyword").fill("MRI")
+    page.get_by_label("Title keyword").press("Enter")
+    playwright.expect(page.get_by_text("29 matching sampled works", exact=False)).to_be_visible()
+    for count in range(1, 4):
+        page.get_by_role("button", name="Save", exact=True).first.click()
+        playwright.expect(page.get_by_text(f"Reading list ({count})", exact=True)).to_be_visible()
+    navigate(page, "Topic Explorer")
+    playwright.expect(page.get_by_role("heading", name="Medical Image Segmentation Techniques")).to_be_visible()
+    navigate(page, "Reading List")
+    playwright.expect(page.get_by_text("3 papers saved", exact=True)).to_be_visible()
+    with page.expect_download() as download_info:
+        page.get_by_role("button", name="Download CSV").click()
+    assert download_info.value.suggested_filename == "reading_list.csv"
+    with open(download_info.value.path(), encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len({row["link"] for row in rows}) == 3
+    for row in rows:
+        assert "mri" in row["title"].lower() and row["year"].isdigit()
+        assert row["link"].startswith(("https://doi.org/", "https://openalex.org/W"))
+
+    page.get_by_role("button", name="Remove").first.click()
+    playwright.expect(page.get_by_text("2 papers saved", exact=True)).to_be_visible()
+    navigate(page, "Paper Explorer")
+    playwright.expect(page.get_by_text("29 matching sampled works", exact=False)).to_be_visible()
+    page.get_by_role("button", name="Clear filters").click()
+    playwright.expect(page.get_by_text("12,000 matching sampled works", exact=False)).to_be_visible()
+    assert not page.locator('[data-testid="stException"]').count()
     page.close()
 
 

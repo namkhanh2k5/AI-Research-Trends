@@ -35,8 +35,11 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints.txt
       - name: Install project and web dependencies
-        run: python -m pip install -e ".[dev,web,deliverables]"
+        run: python -m pip install -c constraints.txt -e ".[dev,web,deliverables]"
       - name: Dependency integrity
         run: python -m pip check
       - name: Syntax check
@@ -54,3 +57,53 @@ jobs:
             echo "Credential file tracked" >&2
             exit 1
           fi
+
+  browser:
+    # Installs only what the README asks a visitor to install, starts the app on the
+    # published artifacts and uses it in Chrome: navigation, draft entry, topic
+    # confirmation, reading list and downloads.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Git LFS cache key
+        id: lfs
+        run: echo "key=lfs-v1-$(git lfs ls-files --long | sort | sha256sum | cut -c1-64)" >> "$GITHUB_OUTPUT"
+      - name: Restore Git LFS objects
+        uses: actions/cache/restore@v6
+        with:
+          path: .git/lfs
+          key: ${{ steps.lfs.outputs.key }}
+      - name: Download the three Git LFS files the app needs
+        run: git lfs pull --include="models/topic_placement_v2/model.joblib,data/artifacts/web/topic_explorer/paper_index.parquet,data/processed/openalex_stratified/stratified_20261019T155909Z/works.parquet"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            constraints.txt
+      - name: Install the app and the browser driver
+        run: python -m pip install -c constraints.txt -e ".[web,browser]" "pytest>=8,<9"
+      - name: Dependency integrity
+        run: python -m pip check
+      - name: Verify the artifacts and build the paper-search index
+        run: |
+          openalex-build-web-data verify data/artifacts/web/topic_explorer
+          openalex-paper-discovery build
+          openalex-paper-discovery verify
+      - name: Known drafts keep their topic suggestions
+        run: python -m pytest -q -ra tests/integration/test_fixed_predictions.py
+      - name: Start the app
+        run: |
+          nohup streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501 \
+            --server.headless true --browser.gatherUsageStats false > streamlit.log 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors \
+            http://127.0.0.1:8501/_stcore/health
+      - name: Use the app in Chrome
+        env:
+          AI_TRENDS_RUN_BROWSER_TESTS: "1"
+          AI_TRENDS_CHROME: /usr/bin/google-chrome
+        run: python -m pytest -q -ra tests/browser
+      - name: App log
+        if: failure()
+        run: cat streamlit.log

@@ -103,6 +103,12 @@ PAPER_FILTERS = ("paper_keyword", "paper_topic", "paper_year", "paper_month", "p
                  "paper_page")
 
 
+def open_brief_on(topic_id: str) -> None:
+    """Go to Topic Explorer with this topic selected."""
+    st.session_state["topic_choice"] = topic_id
+    st.switch_page("views/topics.py")
+
+
 def open_papers_on(topic_id: str) -> None:
     """Go to Paper Explorer with only this topic selected; the visitor can change or clear it there."""
     forget(*PAPER_FILTERS)
@@ -238,8 +244,7 @@ def published_figure(relative_path: str, description: str, width: int = 760) -> 
 def show_brief(brief: dict, names: dict[str, str]) -> None:
     """One topic's brief; shared by Topic Explorer and the confirmed topic in Classify."""
     st.subheader(brief["official_name"])
-    st.caption(f"OpenAlex {brief['topic_id']} · primary subfield {brief['parent_subfield']} · "
-               f"scope: {brief['scope_status']}")
+    st.caption(f"OpenAlex {brief['topic_id']} · primary subfield {brief['parent_subfield']}")
     st.write(brief["official_description"])
     if st.button("Find papers on this topic", type="primary", icon=":material/search:",
                  key=f"find_papers_{brief['topic_id']}",

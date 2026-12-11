@@ -37,7 +37,9 @@ def toggle_saved(paper: dict) -> None:
 def choose(column, label: str, key: str, options: list, format_func, **kwargs):
     """A selectbox that keeps its value across pages and returns to page 1 when it changes."""
     remember(key, options[0], options)
-    return column.selectbox(label, options, format_func=format_func, key=key, on_change=reset_paper_page, **kwargs)
+    # A kept value of None ("no filter") is drawn as the placeholder, so it has to read "All years" too.
+    return column.selectbox(label, options, format_func=format_func, key=key, on_change=reset_paper_page,
+                            placeholder=format_func(options[0]), **kwargs)
 
 
 def month_label(value: str | None) -> str:
