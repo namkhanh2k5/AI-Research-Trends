@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import os
+import functools
 import hashlib
+import os
 import json
 import warnings
 from dataclasses import replace
@@ -150,6 +151,30 @@ def discovery_abstracts(work_ids: list[str], source: dict) -> dict[str, str]:
     if status and source.get("application_works_sha256") == status["application_sha256"]:
         files.append(Path(status["application_works"]))  # its checksum was verified with the snapshot
     return read_abstracts(work_ids, files)
+
+
+@functools.lru_cache(maxsize=1)
+def sample_topic_names() -> dict[str, str]:
+    """OpenAlex names of every topic in the 2020–2025 sample, keyed by short ID (``T10028``).
+
+    Labels topics outside the fourteen. The table is read only when its checksum
+    is the one in the processed sample's manifest; otherwise this is empty.
+    """
+    import pyarrow.parquet as pq
+
+    from ai_research_trends.web.paper_discovery import DEFAULT_WORKS
+
+    folder = Path(__file__).resolve().parents[3] / DEFAULT_WORKS.parent
+    try:
+        expected = json.loads((folder / "manifest.json").read_text())["tables"]["work_topics"]["sha256"]
+        if file_sha256(folder / "work_topics.parquet") != expected:
+            return {}
+        table = pq.read_table(folder / "work_topics.parquet", columns=["topic_id", "topic_name"])
+    except (OSError, KeyError, TypeError, ValueError):
+        return {}
+    return {str(topic).rsplit("/", 1)[-1]: str(name)
+            for topic, name in zip(table.column("topic_id").to_pylist(), table.column("topic_name").to_pylist())
+            if topic and name}
 
 
 def read_abstracts(work_ids: list[str], files: list[Path]) -> dict[str, str]:

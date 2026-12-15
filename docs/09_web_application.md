@@ -6,8 +6,10 @@ Methodology/Model Evaluation. Start it with `streamlit run dashboard/app.py --se
 127.0.0.1`. It is a research prototype, not a public hosted service.
 Each page has its own address, for example `/landscape`, `/topics`,
 `/papers`, `/classify`, `/reading_list` or `/methodology`. `.streamlit/config.toml` sets the
-accent colour for both light and dark mode and hides developer-only toolbar
-controls; restart the server after changing it.
+accent colour for both light and dark mode, heading sizes, corner radius and
+chart colours, and hides developer-only toolbar controls; restart the server
+after changing it. Pages keep one short "Source: …" line per section; caveats
+and checksums sit in its tooltip.
 
 `dashboard/app.py` sets up the sidebar navigation and data-status card; each
 page is a script in `dashboard/views/`, and shared display helpers live in
@@ -141,7 +143,7 @@ Phase 3/4 outputs, evaluation splits, or the frozen SVM. Research charts
 remain original-sample / original-snapshot views. Synced papers appear only in
 Paper Explorer's separate "Synced works" source and in similarity-based Paper
 Discovery, never mixed into the research sample. The sidebar
-and discovery page show the last successful sync time, latest covered
+(under *Details*) and the tooltip on the discovery page show the last successful sync time, latest covered
 publication date, cumulative application-paper count, eligible indexed
 application-paper count, and whether the active index includes synchronized
 data. These are local application counts, not complete OpenAlex population

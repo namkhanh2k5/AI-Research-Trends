@@ -9,6 +9,7 @@ from ai_research_trends.file_io import file_sha256
 
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / "reports/web_app/research_evidence.json"
+PHASE4_RUN = ROOT / "data/analysis/phase4_stratified_20261019T155909Z_v3"
 
 
 def load_published_evidence(path: Path = EVIDENCE) -> dict:
@@ -38,3 +39,22 @@ def verify_available_sources(evidence: dict, root: Path = ROOT) -> dict[str, boo
         else:
             results[name] = False
     return results
+
+
+def native_topic_trends(run_dir: Path = PHASE4_RUN) -> list[dict] | None:
+    """RQ1's overlapping topic series from the published Phase 4 run, or ``None``.
+
+    The table is read only when its SHA-256 is the one the run's manifest
+    records; otherwise the page shows the published figure instead.
+    """
+    import pandas as pd
+
+    path = run_dir / "native_topic_trends.csv"
+    try:
+        record = json.loads((run_dir / "manifest.json").read_text())["outputs"][path.name]
+        if file_sha256(path) != record["sha256"]:
+            return None
+        frame = pd.read_csv(path, usecols=["series", "year", "work_count"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return frame.to_dict("records")

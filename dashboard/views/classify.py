@@ -15,8 +15,9 @@ from ai_research_trends.web.service import (
     abstract_snippet, artifact_paths, classify, discovery_abstracts, discovery_path, draft_fingerprint,
     suggestion_message, sync_snapshot, topic_brief, validate_draft,
 )
+from ai_research_trends.web import reading_list as saved
 from ai_research_trends.web.ui import (
-    forget, header, human_date, human_time, md_escape, model, paper_discovery, reading_list, record_links, remember,
+    forget, header, human_date, human_time, md_escape, md_link, model, paper_discovery, reading_list, remember,
     research_data, save_button, show_brief, sync_unavailable,
 )
 
@@ -87,9 +88,9 @@ def draft_form() -> Draft:
     remember("draft_abstract", "")
     abstract = st.text_area("Abstract", height=200, max_chars=20000, key="draft_abstract",
                             on_change=clear_draft_result, placeholder="Paste your abstract here…")
-    st.caption(f"{len(title.split())} title words · {len(abstract.split())} abstract words. Topic suggestions need a "
-               "title and an abstract of at least 8 words and 50 characters; abstracts under 30 words get a "
-               f"reliability warning. {DISCOVERY_RULES}")
+    st.caption(f"{len(title.split())} title words · {len(abstract.split())} abstract words",
+               help="Topic suggestions need a title and an abstract of at least 8 words and 50 characters; abstracts "
+                    f"under 30 words get a reliability warning. {DISCOVERY_RULES}")
     fingerprint = draft_fingerprint(title, abstract)
     if st.session_state.get("active_draft_fingerprint") not in (None, fingerprint):
         clear_draft_result()
@@ -127,15 +128,15 @@ def show_suggestion(result: dict) -> None:
     for warning in warnings:
         if warning not in STANDING_CAVEATS:
             st.warning(" ".join(filter(None, (warning, WARNING_DETAILS.get(warning)))))
+    standing = " ".join(warning for warning in warnings if warning in STANDING_CAVEATS)
     with st.container(border=True):
         for prediction in result["predictions"]:
-            st.markdown(f"**{prediction['rank']}.** {md_escape(prediction['topic_name'])} "
-                        f"({prediction['topic_id']}) · margin {prediction['score']:.3f}")
-        st.caption(f"Model status: {result['status']} · version {result['model_version']}")
-        st.caption("SVM margins rank model candidates; they are not probabilities. OpenAlex labels are silver labels, "
-                   "and outside-catalogue drafts may still receive a false suggestion.")
-        if standing := [warning for warning in warnings if warning in STANDING_CAVEATS]:
-            st.caption(" ".join(standing))
+            st.markdown(f"**{prediction['rank']}.** {md_escape(prediction['topic_name'])} · "
+                        f"margin {prediction['score']:.3f}")
+        st.caption(f"Model status: {result['status']} · version {result['model_version']}",
+                   help="The margin ranks the model's candidates; it is not a probability. The model learned "
+                        "OpenAlex's machine-assigned topic labels, and a draft outside the fourteen topics can still "
+                        f"get a wrong suggestion. {standing}".strip())
 
 
 # ---------------------------------------------------------------- step 3: the visitor's own choice
@@ -143,7 +144,7 @@ def show_suggestion(result: dict) -> None:
 def confirmation_step(data, topics: dict[str, str]) -> None:
     pick, confirm = st.columns([4, 1], vertical_alignment="bottom")
     remember("manual_topic_choice", None, [None, *topics])
-    choice = pick.selectbox("Choose a topic yourself (optional, independent of model status)",
+    choice = pick.selectbox("Or choose a topic yourself",
                             [None, *topics], format_func=lambda x: "No selection" if x is None else topics[x],
                             key="manual_topic_choice", on_change=clear_confirmed_topic, placeholder="No selection")
     if confirm.button("Confirm my topic choice", disabled=choice is None, width="stretch"):
@@ -160,16 +161,10 @@ def confirmation_step(data, topics: dict[str, str]) -> None:
 
 def discovery_step(draft: Draft, topics: dict[str, str]) -> None:
     st.subheader("Discover papers with similar text")
-    st.write("This searches titles and abstracts in the original sample and, when available, the validated "
-             "application sync. It is not a comprehensive literature search, plagiarism check, or novelty detector. "
-             "A high score does not verify relevance.")
     snapshot = sync_snapshot()
-    if snapshot.status:
-        show_index_freshness(snapshot.status)
-    else:
+    show_search_scope(snapshot.status)
+    if not snapshot.status:
         sync_unavailable(snapshot)
-    st.caption("Paper discovery works independently of the classifier, including when it finds no confident topic "
-               "match. Title-only indexed papers are marked explicitly.")
     with st.container(border=True):
         filters = discovery_filters(topics, snapshot.status)
         index_path = str(discovery_path())
@@ -182,12 +177,22 @@ def discovery_step(draft: Draft, topics: dict[str, str]) -> None:
         show_discovery(st.session_state["discovery_result"], topics)
 
 
-def show_index_freshness(status: dict) -> None:
-    st.caption(f"Last successful sync {human_time(status['last_success_at_utc'])} · publication dates scanned through "
-               f"{human_date(status['window_end'])} · {status['application_rows']:,} application papers observed · "
-               f"{status['indexed_application_works']:,} application papers in Paper Discovery. These dates differ; "
-               "this is not complete change-data capture.")
-    if status["stale"]:
+def show_search_scope(status: dict | None) -> None:
+    """One line on what is searched; how fresh it is and what it cannot do sit in the tooltip."""
+    limits = ("It is not a comprehensive literature search, plagiarism check or novelty detector, and a high score "
+              "does not verify relevance. It works without a topic suggestion, including when the model finds no "
+              "confident match.")
+    if not status or not status["indexed_application_works"]:
+        st.caption("Searches the titles and abstracts of the 2020–2025 sample.", help=limits)
+    else:
+        st.caption(f"Searches the titles and abstracts of the 2020–2025 sample and of "
+                   f"{status['indexed_application_works']:,} papers synced since 2026, published through "
+                   f"{human_date(status['window_end'])}.",
+                   help=f"{limits} Last sync {human_time(status['last_success_at_utc'])}; "
+                        f"{status['application_rows']:,} synced papers, of which "
+                        f"{status['indexed_application_works']:,} have enough text to search. The sync re-reads "
+                        "recent publication dates; it does not capture every change OpenAlex makes.")
+    if status and status["stale"]:
         st.warning(f"Application sync is overdue: the last sync or the latest covered publication date is more than "
                    f"{status['stale_after_hours']:g} hours old. Recent publications may be unavailable; the last "
                    "verified index remains usable.")
@@ -207,9 +212,9 @@ def discovery_filters(topics: dict[str, str], status: dict | None) -> Filters:
     work_type = right.selectbox("Work type", WORK_TYPES, format_func=lambda x: x.capitalize() if x else "All types",
                                 key="discovery_work_type", placeholder="All types")
     remember("discovery_topic", None, [None, *topics])
-    topic = st.selectbox("Primary OpenAlex topic filter", [None, *topics],
+    topic = st.selectbox("Topic", [None, *topics],
                          format_func=lambda x: "All topics" if x is None else topics[x], key="discovery_topic",
-                         placeholder="All topics")
+                         placeholder="All topics", help="Keeps papers whose primary OpenAlex topic is this one.")
     remember("discovery_include_title_only", False)
     include_title_only = st.checkbox("Include title-only papers (scores are less comparable)",
                                      key="discovery_include_title_only")
@@ -255,28 +260,34 @@ def add_abstracts(found: dict, source: dict) -> None:
 
 
 def show_discovery(found: dict, topics: dict[str, str]) -> None:
-    st.caption(f"{found['eligible_matches']:,} positive-score matches after filters · search "
-               f"{found['latency_ms']:.1f} ms · {str(found['scope']).replace('_', ' ')} · observed citation counts "
-               "are descriptive, not a quality score")
+    summary, reading = st.columns([4, 1.2], vertical_alignment="center")
+    summary.caption(f"{found['eligible_matches']:,} positive-score matches after filters · search "
+                    f"{found['latency_ms']:.0f} ms",
+                    help=f"Searched: {str(found['scope']).replace('_', ' ')}. The similarity compares the words of "
+                         "titles and abstracts. Citation counts are descriptive, not a quality score.")
     if not found["items"]:
         st.info("No indexed papers match this text and filter combination. Try broader wording or remove a filter.")
         return
-    st.page_link("views/reading_list.py", label=f"Reading list ({len(reading_list())})", icon=":material/bookmarks:")
+    reading.page_link("views/reading_list.py", label=f"Reading list ({len(reading_list())})",
+                      icon=":material/bookmarks:")
     for rank, paper in enumerate(found["items"], 1):
-        topic_name = (topics.get(paper["primary_topic_id"].rsplit("/", 1)[-1], "Other native OpenAlex topic")
-                      if paper.get("primary_topic_id") else "Topic unavailable")
-        with st.container(border=True):
-            text, action = st.columns([6, 1])
-            text.markdown(f"**{rank}. {md_escape(paper['title'])}**")
-            text.caption(f"{paper['publication_year']} · {paper['work_type']} · {topic_name} · textual cosine "
-                         f"similarity {paper['similarity']:.3f} · {paper['text_status'].replace('_', ' ')} · "
-                         f"{paper['cited_by_count']:,} observed citations")
+        details = [str(paper["publication_year"]), str(paper["work_type"]).capitalize()]
+        if topic := topics.get(str(paper.get("primary_topic_id") or "").rsplit("/", 1)[-1]):
+            details.append(topic)
+        details.append(f"similarity {paper['similarity']:.3f}")
+        if paper["text_status"] == "title_only":
+            details.append("title only")
+        if cited := int(paper.get("cited_by_count") or 0):
+            details.append(f"{cited:,} citation{'' if cited == 1 else 's'}")
+        with st.container(key=f"paper_row_discovery_{paper['work_id'].rsplit('/', 1)[-1]}"):
+            text, action = st.columns([6, 1], vertical_alignment="center")
+            text.markdown(f"**{rank}. {md_link(md_escape(paper['title']), saved.paper_link(paper))}**")
+            text.caption(" · ".join(details))
             if paper.get("abstract"):
                 snippet, cut = abstract_snippet(paper["abstract"])
                 text.markdown(md_escape(snippet))
                 if cut:
                     text.expander("Read the full abstract").markdown(md_escape(paper["abstract"]))
-            text.markdown(record_links(paper["work_id"], paper.get("doi")))
             save_button(action, paper, key_prefix="discovery_save")
 
 
@@ -285,11 +296,10 @@ def show_discovery(found: dict, topics: dict[str, str]) -> None:
 data = research_data()
 web_path, model_path = (str(path) for path in artifact_paths())
 topic_names = {x["topic_id"]: x["official_name"] for x in data.get_topics()}
-header("Classify My Research", "Explore possible topics and similar papers from your research title and abstract.")
+header("Classify My Research", "Get topic suggestions for your draft and find papers with similar text.")
 follow_active_model(model_path)
 current_draft = draft_form()
 suggestion_step(current_draft, model_path, web_path)
 confirmation_step(data, topic_names)
 st.divider()
 discovery_step(current_draft, topic_names)
-st.caption("For trend charts and manual catalogue browsing, use Research Landscape and Topic Explorer in the sidebar.")

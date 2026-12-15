@@ -36,39 +36,43 @@ def pages() -> dict[str, list]:
 
 
 def data_status() -> None:
-    """Sync freshness and active model, below the navigation."""
+    """Sync freshness and the active model in two short lines; the rest under Details."""
     with st.sidebar.container(border=True):
         st.markdown("**Data status**")
         snapshot = sync_snapshot()
         status = snapshot.status
+        details = []
         if status:
             if status["stale"]:
                 st.badge("Sync overdue", icon=":material/warning:", color="orange")
             else:
                 ago = since(status.get("hours_since_success"))
                 st.badge(f"Synced {ago}" if ago else "Synced", icon=":material/check_circle:", color="green")
-            scope = ("historical sample + application data" if status["indexed_application_works"]
-                     else "historical sample only")
-            st.caption(f"Last sync {human_time(status['last_success_at_utc'])}  \n"
-                       f"Publications through {human_date(status['window_end'])}  \n"
-                       f"{status['application_rows']:,} app papers · {status['indexed_application_works']:,} indexed  \n"
-                       f"Discovery: {scope}")
+            st.caption(f"New papers through {human_date(status['window_end'])}")
             if status["stale"]:
-                st.warning("Application sync is stale; displayed index is the last verified version.")
+                st.warning("Showing the last verified data.")
+            scope = ("2020–2025 sample + synced papers" if status["indexed_application_works"]
+                     else "2020–2025 sample only")
+            details += [f"Last sync {human_time(status['last_success_at_utc'])}",
+                        f"{status['application_rows']:,} synced papers · {status['indexed_application_works']:,} "
+                        "searchable", f"Similar-paper search: {scope}"]
         elif snapshot.state == "invalid":
             st.badge("Sync data damaged", icon=":material/error:", color="red")
-            st.caption(f"{md_escape(snapshot.reason)}  \nSynced works are hidden · historical sample only")
+            st.caption("Synced papers are hidden")
+            details.append(md_escape(snapshot.reason))
         else:
             st.badge("Not synced", icon=":material/sync_disabled:", color="gray")
-            st.caption("Application sync: never completed · historical sample only")
+            st.caption("2020–2025 sample only")
         model_status = model_activation_status()
         if model_status["warning"]:
-            st.warning("Quarterly model verification failed; using the frozen model. Check model-refresh logs.")
+            st.warning("The updated topic model failed verification; using the original one.")
         else:
-            label = ("explicit local override" if model_status["override"]
-                     else "verified quarterly refresh" if model_status["active"] else "frozen original")
+            label = ("local override" if model_status["override"]
+                     else "updated" if model_status["active"] else "original")
             st.badge(f"Topic model: {label}", icon=":material/model_training:", color="blue")
-        st.caption("Local verified artifacts · No OpenAlex API request during browsing")
+        details.append("Everything is read from verified local files; browsing sends no request to OpenAlex.")
+        with st.expander("Details"):
+            st.caption("  \n".join(details))
 
 
 def main() -> None:

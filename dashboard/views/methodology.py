@@ -35,8 +35,8 @@ st.dataframe(pd.DataFrame(comparison["methods"]), hide_index=True, column_config
     "macro_f1": st.column_config.NumberColumn("Macro-F1", format="%.3f"),
     "accuracy": st.column_config.NumberColumn("Accuracy", format="%.3f")})
 st.caption(f"Same {comparison['validation_in_catalogue']} original-sample 2024 in-catalogue works; macro-F1 and "
-           f"accuracy measure agreement with OpenAlex silver labels, not independent topic truth. Source SHA-256 "
-           f"{comparison['source_sha256']}.")
+           "accuracy measure agreement with OpenAlex silver labels, not independent topic truth.",
+           help=f"Source SHA-256 {comparison['source_sha256']}")
 published_figure("reports/figures/topic_model/model_comparison.png",
                  "Published model comparison on the same 681 in-catalogue 2024 development works.")
 st.subheader("Training expansion ablation and classwise errors")
@@ -48,14 +48,11 @@ st.write(f"The expanded training set has {comparison['training_original_selected
          f"was {original_svm['macro_f1']:.4f} versus {expanded_svm['macro_f1']:.4f} with expansion on the same "
          f"development denominator. A paired 500-resample bootstrap interval for the difference was "
          f"[{low_diff:.4f}, {high_diff:.4f}]. It does not address silver-label error or future-year generalization.")
-left, right = st.columns(2)
-with left:
-    published_figure("reports/figures/topic_model/per_class_f1.png",
-                     "Per-class F1 against OpenAlex primary-topic labels; class denominators vary.")
-with right:
-    published_figure("reports/figures/topic_model/confusion.png",
-                     "Confusion matrix on the 2024 in-catalogue development set; disagreements may reflect "
-                     "overlapping labels.")
+published_figure("reports/figures/topic_model/per_class_f1.png",
+                 "Per-class F1 against OpenAlex primary-topic labels; class denominators vary.", width=1000)
+published_figure("reports/figures/topic_model/confusion.png",
+                 "Confusion matrix on the 2024 in-catalogue development set; disagreements may reflect "
+                 "overlapping labels.", width=820)
 st.subheader("Open-set rejection · 2024 development only")
 a, b, c = st.columns(3)
 a.metric("In-catalogue acceptance", f"{open_set['in_catalogue_acceptance']:.1%}")
@@ -88,7 +85,7 @@ st.write(f"The unchanged frozen model and 2024 threshold were applied once to {f
          f"above the 20% target. Correct accepted placement across all eligible works was "
          f"{final['end_to_end_correct_placement']:.1%}.")
 st.caption(f"Authorized by {final['authorization']} after human review was withdrawn; agreement with OpenAlex silver "
-           f"labels only. Source SHA-256 {final['source_sha256']}.")
+           "labels only.", help=f"Source SHA-256 {final['source_sha256']}")
 st.subheader("Quarterly refresh")
 st.write("From January 2027, a quarterly candidate retrains the same TF-IDF + Linear SVM on every labelled 2020–2025 "
          "work (the 2024 and 2025 tables have served their one-off evaluation of the frozen model above) plus synced "

@@ -1,4 +1,4 @@
-"""Home: corpus overview and an entry point to every page."""
+"""Home: the main use of the site, and the field at a glance."""
 
 import pandas as pd
 import plotly.express as px
@@ -10,25 +10,6 @@ from ai_research_trends.web.ui import (YEAR_LABELS, caption, chart, header, huma
 from ai_research_trends.web.ytd_counts import change_percent
 
 EXAMPLE_TOPIC = "T10052"  # Medical Image Segmentation Techniques
-ENTRY_POINTS = (
-    ("views/landscape.py", "Research Landscape", ":material/insights:",
-     "Six research questions: publication growth, citations, open access, collaboration, references and "
-     "topic-label reliability."),
-    ("views/topics.py", "Topic Explorer", ":material/category:",
-     "Browse the fourteen native OpenAlex topics, their population trends and sampled papers, or compare two "
-     "topics."),
-    ("views/classify.py", "Classify My Research", ":material/edit_note:",
-     "Paste a title and abstract to get three topic suggestions you confirm yourself, and find papers with "
-     "similar text."),
-    ("views/papers.py", "Paper Explorer", ":material/search:",
-     "Filter the original 12,000 sampled works, or the works synced from OpenAlex since 2026, by keyword, "
-     "topic, type and publication date."),
-    ("views/reading_list.py", "Reading List", ":material/bookmarks:",
-     "The papers you saved in this browser session, with a CSV download of title, year and link."),
-    ("views/methodology.py", "Methodology & Model Evaluation", ":material/science:",
-     "How the data were collected, how the model was trained and evaluated, and the limits of the evidence."),
-)
-
 
 
 def getting_started() -> None:
@@ -71,30 +52,28 @@ a.metric("AI/CV works, 2020–2025", f"{int(trends.work_count.sum()):,}", height
          help="Complete defined OpenAlex population, summed over the six publication years.")
 b.metric(f"Works published in {int(latest.year)}", f"{int(latest.work_count):,}", height="stretch",
          delta=f"{latest.yoy_growth_percent:+.1f}% vs {int(latest.year) - 1}", delta_color="off")
-c.metric("Detailed sampled works", f"{overview['detailed_sample_works']:,}", height="stretch")
-d.metric("OpenAlex topics in catalogue", overview["selected_topics"], height="stretch")
+c.metric("Papers in the study sample", f"{overview['detailed_sample_works']:,}", height="stretch",
+         help="A year-stratified sample of the population, used for citations, open access and collaboration.")
+d.metric("Topics covered", overview["selected_topics"], height="stretch",
+         help="OpenAlex topics in AI and computer vision that this site describes and suggests.")
 caption("Verified OpenAlex population aggregates and separate 12,000-work detailed sample",
         f"{overview['population_scope']}. {overview['sample_abstract_missing']:,} sampled works have no abstract.")
 chart(px.line(trends, x="year", y="work_count", markers=True, labels=YEAR_LABELS),
-      "Annual publication counts — complete defined AI/CV corpus")
+      "AI/CV papers published per year")
 if snapshot := ytd_snapshot():
     current, previous = snapshot["current"], snapshot["previous"]
     change = change_percent(snapshot)
     with st.container(border=True):
         left, right = st.columns([3, 1], vertical_alignment="center")
-        left.markdown(f"**{current['year']} so far:** {current['works']:,} works published "
+        left.markdown(f"**{current['year']} so far:** {current['works']:,} papers published "
                       f"{ytd_period(snapshot)}"
                       + ("" if change is None else f", {change:+.1f}% vs the same span of {previous['year']}")
-                      + f". :orange-badge[Exploratory] live snapshot {human_date(snapshot['retrieved_at_utc'])}, "
-                      "not part of the 2020–2025 study and not comparable with the chart above.")
+                      + ". :orange-badge[Exploratory]",
+                      help=f"Live OpenAlex snapshot {human_date(snapshot['retrieved_at_utc'])}. Not part of the "
+                           "2020–2025 study and not comparable with the chart above.")
         right.page_link("views/landscape.py", label="Details in RQ1", icon=":material/arrow_forward:",
                         icon_position="right")
-st.subheader("All pages")
-for row in range(0, len(ENTRY_POINTS), 2):
-    for column, (path, title, icon, blurb) in zip(st.columns(2), ENTRY_POINTS[row:row + 2]):
-        with column.container(border=True, height="stretch"):
-            st.markdown(f"#### {icon} {title}")
-            st.caption(blurb)
-            st.page_link(path, label="Open", icon=":material/arrow_forward:", icon_position="right")
-st.info(f"OpenAlex labels are machine-assigned silver labels; model scores measure agreement with them, not "
-        f"human-judged topic truth. {current_2025_test_notice()} This corpus is not all global AI research.")
+st.caption("Topic labels come from OpenAlex's own machine assignment, and this site's topic suggestions are "
+           "measured against those labels, not against human experts.",
+           help=f"{current_2025_test_notice()} The corpus covers OpenAlex's AI and computer vision subfields, not all "
+                "global AI research.")

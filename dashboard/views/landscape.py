@@ -4,29 +4,29 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from ai_research_trends.web.evidence import ROOT, load_published_evidence
+from ai_research_trends.web.evidence import ROOT, load_published_evidence, native_topic_trends
 from ai_research_trends.web.ui import (YEAR_LABELS, caption, chart, header, human_date, published_figure,
                                        research_data, ytd_caveat, ytd_period, ytd_snapshot)
 from ai_research_trends.web.ytd_counts import change_percent
 
 data = research_data()
-header("Research Landscape",
-       "Six questions; population aggregates, original-sample analyses and ML diagnostics remain distinct.")
+header("Research Landscape", "Six research questions about AI and computer vision publishing, 2020–2025.")
 evidence = load_published_evidence()
 tabs = st.tabs(["RQ1 · Publications", "RQ2 · Citations", "RQ3 · Open Access",
                 "RQ4 · Collaboration", "RQ5 · References", "RQ6 · Topic labels"])
 with tabs[0]:
     frame = pd.DataFrame(data.get_publication_trends())
     chart(px.bar(frame, x="year", y="work_count", labels=YEAR_LABELS, text_auto=".3s"),
-          "Complete non-retracted AI/CV primary-subfield population")
+          "AI/CV papers published per year")
     st.dataframe(frame[["year", "work_count", "yoy_growth_percent"]], hide_index=True, placeholder="—",
                  column_config={
                      "year": st.column_config.NumberColumn("Year", format="%d"),
                      "work_count": st.column_config.NumberColumn("Works", format="localized"),
                      "yoy_growth_percent": st.column_config.NumberColumn("Change vs previous year",
                                                                          format="%+.1f%%")})
-    caption("Complete OpenAlex aggregation, 2020–2025",
-            "Defined primary subfields 1702/1707, article/review/preprint; not the detailed sample.")
+    caption("Complete OpenAlex counts, 2020–2025",
+            "non-retracted articles, reviews and preprints whose primary subfield is Artificial Intelligence (1702) "
+            "or Computer Vision and Pattern Recognition (1707); not the study sample.")
     snapshot = ytd_snapshot()
     if snapshot:
         current, previous = snapshot["current"], snapshot["previous"]
@@ -44,9 +44,19 @@ with tabs[0]:
         study_previous = frame.loc[frame.year.eq(snapshot["previous_full_year"]["year"]), "work_count"]
         caption(f"Live OpenAlex aggregate snapshot {human_date(snapshot['retrieved_at_utc'])}, same population "
                 "definition", ytd_caveat(snapshot, int(study_previous.iloc[0]) if len(study_previous) else None))
-    published_figure("reports/figures/phase4/rq1_native_topic_trends.png",
-                     "Overlapping native-topic aggregate series within the defined AI/CV corpus; counts cannot be "
-                     "summed.")
+    if series := native_topic_trends():
+        topics = pd.DataFrame(series).assign(series=lambda f: f.series.str.removesuffix("_primary_non_retracted")
+                                             .str.replace("_", " ").str.capitalize())
+        chart(px.line(topics, x="year", y="work_count", color="series", markers=True,
+                      labels={**YEAR_LABELS, "series": "Topic"}),
+              "Papers with selected OpenAlex topics, per year", height=380)
+        caption("Complete OpenAlex topic counts, Phase 4 run",
+                "a paper can have several of these topics, so the lines overlap and cannot be added up. These "
+                "topics do not divide AI/CV between them.")
+    else:
+        published_figure("reports/figures/phase4/rq1_native_topic_trends.png",
+                         "Overlapping native-topic aggregate series within the defined AI/CV corpus; counts cannot "
+                         "be summed.")
 with tabs[1]:
     frame = pd.DataFrame(data.get_citation_summary())
     overall = frame[(frame.group_by == "all") & (frame.metric == "cited_by_count")].iloc[0]

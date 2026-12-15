@@ -19,8 +19,8 @@ import streamlit as st
 from ai_research_trends.web.evidence import ROOT
 from ai_research_trends.web import reading_list as saved
 from ai_research_trends.web.reading_list import ReadingList
-from ai_research_trends.web.service import (artifact_paths, doi_url, load_discovery, load_model, load_research,
-                                            load_synced_works)
+from ai_research_trends.web.service import (artifact_paths, load_discovery, load_model, load_research,
+                                            load_synced_works, sample_topic_names)
 from ai_research_trends.web.sync_state import SyncSnapshot
 from ai_research_trends.web.ytd_counts import change_percent, load_latest
 
@@ -30,7 +30,8 @@ STYLE = """<style>
 [data-testid="stMetric"] {background: rgba(128,128,128,.07); border: 1px solid rgba(128,128,128,.2);
                           border-radius: .75rem; padding: .75rem 1rem}
 .stMarkdown, .stCaption {overflow-wrap: anywhere}
-/* Paper Explorer rows: a thin rule between papers instead of a box around each */
+.block-container [data-testid="stMarkdownContainer"] > p {line-height: 1.6}
+/* Paper lists (Paper Explorer, similar papers, reading list): a thin rule between papers, not a box */
 [class*="st-key-paper_row_"] {border-bottom: 1px solid rgba(128,128,128,.2); padding-bottom: .6rem}
 [class*="st-key-paper_row_"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {gap: .1rem}
 [class*="st-key-paper_row_"] a {color: inherit; text-decoration: none}
@@ -147,13 +148,6 @@ def md_link(label: str, url: str) -> str:
     return f"[{label}]({url.replace(' ', '%20').replace('(', '%28').replace(')', '%29')})"
 
 
-def record_links(work_id: str, doi: str | None) -> str:
-    links = [md_link("Open OpenAlex record", work_id)]
-    if url := doi_url(doi):
-        links.append(md_link("Open DOI", url))
-    return " · ".join(links)
-
-
 def _parse_time(value: object) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -185,7 +179,8 @@ def since(hours: float | None) -> str:
 # ---------------------------------------------------------------- layout
 
 def caption(scope: str, detail: str = "") -> None:
-    st.caption(f"Source: {scope}. {detail[:1].upper()}{detail[1:]}")
+    """A one-line source note; the caveats sit in its tooltip instead of a paragraph of grey text."""
+    st.caption(f"Source: {scope}", help=f"{detail[:1].upper()}{detail[1:]}" if detail else None)
 
 
 def header(title: str, subtitle: str) -> None:
@@ -261,64 +256,81 @@ def published_figure(relative_path: str, description: str, width: int = 760) -> 
         st.warning(f"Published figure unavailable locally: {path.name}")
 
 
+SUBFIELDS = {"1702": "Artificial Intelligence", "1707": "Computer Vision and Pattern Recognition"}
+
+
+def topic_label(topic_id: str, names: dict[str, str]) -> str:
+    """The topic's name: from the fourteen, else from the sample's OpenAlex topics, else its short ID."""
+    short = str(topic_id).rsplit("/", 1)[-1]
+    return names.get(short) or sample_topic_names().get(short) or f"Other topic ({short})"
+
+
 def show_brief(brief: dict, names: dict[str, str]) -> None:
     """One topic's brief; shared by Topic Explorer and the confirmed topic in Classify."""
+    topic_id = brief["topic_id"]
+    subfield = SUBFIELDS.get(str(brief["parent_subfield"]), "AI/CV")
     st.subheader(brief["official_name"])
-    st.caption(f"OpenAlex {brief['topic_id']} · primary subfield {brief['parent_subfield']}")
+    st.caption(f"Part of {subfield} · {md_link(f'OpenAlex topic {topic_id}', f'https://openalex.org/{topic_id}')}")
     st.write(brief["official_description"])
     if st.button("Find papers on this topic", type="primary", icon=":material/search:",
-                 key=f"find_papers_{brief['topic_id']}",
+                 key=f"find_papers_{topic_id}",
                  help="Opens Paper Explorer with this topic already selected."):
-        open_papers_on(brief["topic_id"])
+        open_papers_on(topic_id)
     a, b, c = st.columns(3)
-    a.metric("Primary-topic sample works", f"{brief['sample_primary_topic_works']:,}")
-    b.metric("Any-topic sample works", f"{brief['sample_any_topic_works']:,}")
-    c.metric("Median observed citations", f"{brief['sample_citation_median']:g}",
-             help="Among primary-topic sampled works.")
-    st.caption("Primary- and any-topic counts are different, overlapping membership definitions in the original "
-               "12,000-work sample; neither is a population prevalence estimate. Citation counts depend on "
-               "publication age and are not a measure of scientific quality.")
+    a.metric("Sampled papers (main topic)", f"{brief['sample_primary_topic_works']:,}",
+             help="Papers in the 12,000-work study sample whose primary OpenAlex topic this is. Not an estimate "
+                  "of the topic's share of all AI/CV research.")
+    b.metric("Sampled papers (any topic)", f"{brief['sample_any_topic_works']:,}",
+             help="Papers in the study sample with this topic among their top three OpenAlex topics; this overlaps "
+                  "the main-topic count.")
+    c.metric("Median citations", f"{brief['sample_citation_median']:g}",
+             help="Among the main-topic sampled papers. Citation counts depend on a paper's age and do not "
+                  "measure scientific quality.")
     population = pd.DataFrame({"year": [int(y) for y in brief["population_topic_year_counts"]],
                                "count": list(brief["population_topic_year_counts"].values())})
     chart(px.line(population, x="year", y="count", markers=True, labels=YEAR_LABELS),
-          "OpenAlex native-topic population aggregates")
-    caption("Native OpenAlex topic aggregate",
-            f"Snapshot {human_date(brief['population_topic_snapshot_utc'])}; topic overlaps other topics. Not "
-            "custom text-derived labels.")
-    ytd_topic(ytd_snapshot(), brief["topic_id"])
-    st.subheader("Original-sample context")
+          "All AI/CV papers with this topic, per year")
+    caption(f"OpenAlex topic counts, snapshot {human_date(brief['population_topic_snapshot_utc'])}",
+            "every work in the defined AI/CV population that has this topic. Topics overlap, so counts of "
+            "different topics cannot be added up.")
+    ytd_topic(ytd_snapshot(), topic_id)
+    st.subheader("In the study sample")
     left, right = st.columns(2)
     with left:
         years = pd.DataFrame({"year": [int(y) for y in brief["sample_year_counts"]],
                               "works": list(brief["sample_year_counts"].values())})
         chart(px.bar(years, x="year", y="works", text_auto=True,
-                     labels={"year": "Publication year", "works": "Sampled works"}),
-              "Primary-topic sampled works by year", height=300)
+                     labels={"year": "Publication year", "works": "Sampled papers"}),
+              "Sampled papers per year (main topic)", height=300)
     with right:
-        oa = pd.DataFrame({"oa_status": list(brief["sample_oa_counts"]),
+        oa = pd.DataFrame({"oa_status": [str(status).capitalize() for status in brief["sample_oa_counts"]],
                            "works": list(brief["sample_oa_counts"].values())})
         chart(px.bar(oa, x="oa_status", y="works", text_auto=True,
-                     labels={"oa_status": "OA status", "works": "Sampled works"}),
-              "OA status among primary-topic sampled works", years=False, height=300)
-    st.caption("Descriptive original-sample counts; no causal OA inference or population prevalence estimate.")
-    st.subheader("Related native topics")
+                     labels={"oa_status": "Open-access status", "works": "Sampled papers"}),
+              "Open access among them", years=False, height=300)
+    caption("12,000-work study sample",
+            "descriptive counts only; no causal open-access inference and no population estimate.")
+    st.subheader("Related topics")
     related = pd.DataFrame(brief["related_native_topics"])
     if not related.empty:
-        related.insert(0, "topic", related.topic_id.map(
-            lambda url: names.get(url.rsplit("/", 1)[-1], "Topic outside the 14-topic catalogue")))
+        related.insert(0, "topic", related.topic_id.map(lambda url: topic_label(url, names)))
         st.dataframe(related, hide_index=True, column_config={
             "topic": "Topic",
-            "topic_id": st.column_config.LinkColumn("OpenAlex topic", display_text=r"https://openalex\.org/(T\d+)"),
-            "shared_sample_works": st.column_config.NumberColumn("Shared sampled works", format="localized")})
-        st.caption("Shared top-three topic memberships in the original sample, not a recommendation or semantic "
-                   "validation.")
+            "topic_id": st.column_config.LinkColumn("OpenAlex", display_text=r"https://openalex\.org/(T\d+)"),
+            "shared_sample_works": st.column_config.NumberColumn("Sampled papers in both", format="localized")})
+        caption("12,000-work study sample",
+                "topics that share papers' top-three OpenAlex topics with this one; not a recommendation or a "
+                "semantic validation.")
     else:
         st.caption("No related-topic relationships are available in this package.")
-    st.subheader("Representative works")
-    st.caption(f"Recent primary-topic papers from the original sample; not a quality ranking. Selection rule: "
-               f"{brief['representative_rule']}.")
-    st.markdown("\n".join(
-        f"- {md_link(md_escape(paper['title']), paper['work_id'])} · {human_date(paper['publication_date'])} · "
-        f"{paper['cited_by_count']:,} observed citations" for paper in brief["representative_papers"]))
-    if brief["warnings"]:
-        st.caption(" · ".join(brief["warnings"]))
+    st.subheader("Recent papers in the sample")
+    lines = []
+    for paper in brief["representative_papers"]:
+        cited = int(paper["cited_by_count"] or 0)
+        lines.append(f"- {md_link(md_escape(paper['title']), paper['work_id'])} · "
+                     f"{human_date(paper['publication_date'])}"
+                     + (f" · {cited:,} citation{'' if cited == 1 else 's'}" if cited else ""))
+    st.markdown("\n".join(lines))
+    caption("12,000-work study sample",
+            f"selection rule: {brief['representative_rule']}. Not a quality ranking."
+            + (f" {'. '.join(brief['warnings'])}." if brief["warnings"] else ""))

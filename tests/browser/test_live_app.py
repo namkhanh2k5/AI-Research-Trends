@@ -65,10 +65,11 @@ def test_real_confirmation_stale_state_and_navigation(browser):
     page.get_by_role("button", name="Suggest topics").click()
     playwright.expect(page.get_by_text("Model status:", exact=False)).to_be_visible()
     rendered = page.locator("main").inner_text()
-    assert len(re.findall(r"(?m)^.+\(T\d+\) · margin", rendered)) == 3, rendered
+    assert len(re.findall(r"(?m)^\d\. .+ · margin -?\d\.\d{3}$", rendered)) == 3, rendered
+    assert not re.search(r"\(T\d+\)", rendered), rendered
     assert not page.locator('[data-testid="stException"]').count()
 
-    choice = page.get_by_label("Choose a topic yourself (optional, independent of model status)")
+    choice = page.get_by_label("Or choose a topic yourself")
     choice.click()
     # Streamlit can remount the selectbox immediately after an inference rerun.
     if not page.get_by_role("option", name="Topic Modeling", exact=True).count():
@@ -100,8 +101,8 @@ def test_classify_fields_read_as_unused_and_similar_papers_can_be_saved(browser)
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.goto(URL)
     navigate(page, "Classify My Research")
-    for name, unused in (("Choose a topic yourself (optional, independent of model status)", "No selection"),
-                         ("Work type", "All types"), ("Primary OpenAlex topic filter", "All topics")):
+    for name, unused in (("Or choose a topic yourself", "No selection"),
+                         ("Work type", "All types"), ("Topic", "All topics")):
         field = page.get_by_role("combobox", name=name, exact=True)
         shown = field.input_value() or field.get_attribute("placeholder") or field.inner_text()
         assert shown == unused, (name, shown)
@@ -196,7 +197,7 @@ def test_no_confident_match_on_desktop(browser):
     )
     page.get_by_role("button", name="Suggest topics").click()
     playwright.expect(page.get_by_text("Model status: no_confident_match", exact=False)).to_be_visible()
-    playwright.expect(page.get_by_label("Choose a topic yourself (optional, independent of model status)")).to_be_visible()
+    playwright.expect(page.get_by_label("Or choose a topic yourself")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 1440
     page.close()
 
@@ -235,7 +236,7 @@ def test_missing_model_reports_error_but_manual_topic_browsing_works(browser, tm
         page.get_by_role("button", name="Suggest topics").click()
         playwright.expect(page.get_by_text("Suggestion unavailable", exact=False)).to_be_visible()
         navigate(page, "Topic Explorer")
-        playwright.expect(page.get_by_text("Primary-topic sample works", exact=False)).to_be_visible()
+        playwright.expect(page.get_by_text("Sampled papers (main topic)", exact=False)).to_be_visible()
         assert not page.locator('[data-testid="stException"]').count()
         page.close()
     finally:
@@ -255,8 +256,8 @@ def test_text_discovery_without_classifier_and_stale_result_reset(browser):
     page.get_by_label("Abstract").fill(ABSTRACT)
     page.get_by_role("button", name="Find similar papers").click()
     playwright.expect(page.get_by_text("positive-score matches", exact=False)).to_be_visible()
-    playwright.expect(page.get_by_text("textual cosine similarity", exact=False).first).to_be_visible()
-    playwright.expect(page.get_by_text("Open OpenAlex record", exact=True).first).to_be_visible()
+    playwright.expect(page.get_by_text(re.compile(r"similarity \d\.\d{3}")).first).to_be_visible()
+    playwright.expect(page.locator('[class*="st-key-paper_row_discovery_"] a').first).to_be_visible()
     page.get_by_label("Research title").fill("Satellite image segmentation and forest monitoring")
     page.get_by_label("Research title").press("Enter")
     playwright.expect(page.get_by_text("positive-score matches", exact=False)).to_have_count(0)

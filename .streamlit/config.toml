@@ -8,8 +8,16 @@ toolbarMode = "viewer"
 [browser]
 gatherUsageStats = false
 
-# Only the accent colour is customised; each mode keeps Streamlit's own palette, so
-# the system light/dark preference still applies.
+# Sizes, corners and chart colours apply to both modes. Each mode keeps Streamlit's
+# own palette apart from the accent colour, so the system light/dark preference
+# still applies. The font is Streamlit's bundled one: no request to a font service.
+[theme]
+headingFontSizes = ["2.25rem", "1.5rem", "1.2rem", "1.05rem"]
+headingFontWeights = [700, 650, 600, 600]
+baseRadius = "0.6rem"
+metricValueFontSize = "1.85rem"
+chartCategoricalColors = ["#2563eb", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#0ea5e9", "#64748b"]
+
 [theme.light]
 primaryColor = "#2563eb"
 
