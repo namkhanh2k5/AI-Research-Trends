@@ -104,7 +104,9 @@ def test_page_and_filters_are_kept_while_visiting_another_page(app):
     ok(app.switch_page(PAPERS).run())
     assert app.number_input(key="paper_page").value == 2
     app.selectbox(key="paper_type").set_value("review").run()
-    assert app.number_input(key="paper_page").value == 1
+    # One page of reviews: the list returns to page 1 and the page box is not drawn.
+    assert app.session_state["paper_page"] == 1 and not app.number_input
+    assert any("page 1 of 1" in caption.value for caption in app.caption)
 
 
 def test_csv_has_title_year_and_a_working_link():

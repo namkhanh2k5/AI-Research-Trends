@@ -30,6 +30,11 @@ STYLE = """<style>
 [data-testid="stMetric"] {background: rgba(128,128,128,.07); border: 1px solid rgba(128,128,128,.2);
                           border-radius: .75rem; padding: .75rem 1rem}
 .stMarkdown, .stCaption {overflow-wrap: anywhere}
+/* Paper Explorer rows: a thin rule between papers instead of a box around each */
+[class*="st-key-paper_row_"] {border-bottom: 1px solid rgba(128,128,128,.2); padding-bottom: .6rem}
+[class*="st-key-paper_row_"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {gap: .1rem}
+[class*="st-key-paper_row_"] a {color: inherit; text-decoration: none}
+[class*="st-key-paper_row_"] a:hover {text-decoration: underline}
 @media (max-width: 640px) {
   .block-container h1 {font-size: 2rem}
   [data-testid="stMetricValue"] {font-size: 1.75rem}

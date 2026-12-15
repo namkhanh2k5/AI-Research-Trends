@@ -7,12 +7,11 @@ import streamlit as st
 from ai_research_trends.analysis.paper_query import page_count, page_of
 from ai_research_trends.web import reading_list as saved
 from ai_research_trends.web.service import match_synced, sync_snapshot
-from ai_research_trends.web.ui import (PAPER_FILTERS, caption, forget, header, human_date, md_escape, reading_list,
-                                       record_links, remember, research_data, save_button, sync_unavailable,
-                                       synced_works)
+from ai_research_trends.web.ui import (PAPER_FILTERS, forget, header, human_date, md_escape, md_link, reading_list,
+                                       remember, research_data, save_button, sync_unavailable, synced_works)
 
 SORTS = {"publication_date_desc": "Newest first", "citations_desc": "Most cited first"}
-SOURCES = {"sample": "Original sample · 2020–2025", "synced": "Synced works · 2026 onward"}
+SOURCES = {"sample": "2020–2025 sample", "synced": "New papers · 2026 onward"}
 TYPES = [None, "article", "review", "preprint"]
 OA_STATUSES = [None, "closed", "bronze", "diamond", "gold", "green", "hybrid"]
 YEARS = [None, *range(2020, 2026)]
@@ -51,7 +50,7 @@ def filtered_papers(source: str, status: dict | None):
     """Draw the filters and return every match, in display order, from the chosen source."""
     a, b, c = st.columns(3)
     remember("paper_keyword", "")
-    keyword = a.text_input("Title keyword", key="paper_keyword", on_change=reset_paper_page)
+    keyword = a.text_input("Title keyword", key="paper_keyword", on_change=reset_paper_page, placeholder="e.g. MRI")
     topic = choose(c, "Topic", "paper_topic", [None, *topic_names],
                    lambda x: "All topics" if x is None else topic_names[x],
                    help="Original sample: works with this topic among their topics. Synced works: works whose "
@@ -71,38 +70,35 @@ def filtered_papers(source: str, status: dict | None):
     return match_synced(frame, keyword=keyword, topic_id=topic, work_type=work_type, month=month, sort=sort)
 
 
-def show_paper(paper: dict, source: str) -> None:
-    full_title = paper.get("title") or "[Title unavailable]"
-    display_title = full_title if len(full_title) <= 150 else f"{full_title[:147]}…"
-    kept = saved.is_saved(reading_list(), paper["work_id"])
-    row, action = st.columns([6, 1])
-    with row.expander(f"{md_escape(display_title)} · {human_date(paper.get('publication_date'))}",
-                      icon=":material/bookmark:" if kept else None):
-        st.markdown(f"**{md_escape(full_title)}**")
-        details = [f"Published {human_date(paper.get('publication_date'))}"]
-        if paper.get("work_type"):
-            details.append(str(paper["work_type"]).capitalize())
-        if source == "synced" and paper.get("primary_topic_id"):
-            short = str(paper["primary_topic_id"]).rsplit("/", 1)[-1]
-            details.append(f"primary topic: {topic_names.get(short, f'{short}, outside the 14-topic catalogue')}")
-        if paper.get("language"):
-            details.append(f"language: {paper['language']}")
-        if paper.get("cited_by_count") is not None:
-            cited = int(paper["cited_by_count"])
-            details.append(f"{cited:,} observed citation{'' if cited == 1 else 's'}")
-        if paper.get("oa_status"):
-            details.append(f"OA: {paper['oa_status']}")
-        st.caption(" · ".join(details))
-        st.markdown(record_links(paper["work_id"], paper.get("doi")))
-    save_button(action, paper, key_prefix="save")
+def paper_details(paper: dict) -> str:
+    """One line to scan: date, type, primary topic (one of the fourteen), citations (if any) and open access."""
+    details = [human_date(paper.get("publication_date"))]
+    if paper.get("work_type"):
+        details.append(str(paper["work_type"]).capitalize())
+    if topic := topic_names.get(str(paper.get("primary_topic_id") or "").rsplit("/", 1)[-1]):
+        details.append(topic)
+    if cited := int(paper.get("cited_by_count") or 0):
+        details.append(f"{cited:,} citation{'' if cited == 1 else 's'}")
+    if paper.get("oa_status") not in (None, "closed"):
+        details.append("Open access")
+    return " · ".join(details)
+
+
+def show_paper(paper: dict) -> None:
+    """The title links to the DOI (or the OpenAlex page); rows are separated by a thin line, not boxed."""
+    title = paper.get("title") or "[Title unavailable]"
+    with st.container(key=f"paper_row_{paper['work_id'].rsplit('/', 1)[-1]}"):
+        text, action = st.columns([6, 1], vertical_alignment="center")
+        text.markdown(f"**{md_link(md_escape(title), saved.paper_link(paper))}**")
+        text.caption(paper_details(paper))
+        save_button(action, paper, key_prefix="save")
 
 
 data = research_data()
 topic_names = {x["topic_id"]: x["official_name"] for x in data.get_topics()}
-header("Paper Explorer", "Search the original 2020–2025 sample or, when this copy has been synchronized, the works "
-       "synced from OpenAlex since 2026. Save the papers you want to read.")
+header("Paper Explorer", "Find papers by keyword, topic and date, and save the ones you want to read.")
 remember("paper_source", "sample", list(SOURCES))
-source = st.segmented_control("Papers", list(SOURCES), format_func=SOURCES.get, required=True, key="paper_source",
+source = st.segmented_control("Source", list(SOURCES), format_func=SOURCES.get, required=True, key="paper_source",
                               on_change=reset_paper_page)
 snapshot = sync_snapshot() if source == "synced" else None
 if snapshot is not None and snapshot.status is None:
@@ -114,29 +110,34 @@ matches = filtered_papers(source, status)  # filtered once; the count and the pa
 max_page = page_count(len(matches))
 remember("paper_page", 1)
 st.session_state["paper_page"] = min(max_page, max(1, int(st.session_state["paper_page"])))
-summary, clear, pager = st.columns([3, 1, 1], vertical_alignment="bottom")
-clear.button("Clear filters", icon=":material/filter_alt_off:", on_click=clear_filters, width="stretch")
-page = int(pager.number_input("Page", min_value=1, max_value=max_page, key="paper_page"))
+page = int(st.session_state["paper_page"])  # the page box itself is drawn below the list
 result = page_of(matches, scope=source, page=page)
 noun = "sampled works" if source == "sample" else "synced works"
-summary.page_link("views/reading_list.py", label=f"Reading list ({len(reading_list())})", icon=":material/bookmarks:")
-summary.caption(f"{result['total']:,} matching {noun} · page {page} of {max_page:,} · 20 per page")
+summary, reading, clear = st.columns([4, 1.2, 1.2], vertical_alignment="center")
+summary.caption(f"{result['total']:,} matching {noun} · page {page} of {max_page:,}")
+reading.page_link("views/reading_list.py", label=f"Reading list ({len(reading_list())})", icon=":material/bookmarks:")
+clear.button("Clear filters", icon=":material/filter_alt_off:", on_click=clear_filters, width="stretch")
 if not result["items"]:
     st.info(f"No {noun} match these filters. Try a different keyword or clear a filter.")
 for paper in result["items"]:
-    show_paper(paper, source)
+    show_paper(paper)
 if max_page > 1:
-    back, _, forward = st.columns([1, 2, 1])
+    back, number, forward = st.columns(3, vertical_alignment="bottom")
     back.button("Previous page", icon=":material/chevron_left:", disabled=page <= 1,
                 on_click=shift_page, args=(-1, max_page), width="stretch")
+    number.number_input("Page", min_value=1, max_value=max_page, key="paper_page")
     forward.button("Next page", icon=":material/chevron_right:", icon_position="right",
                    disabled=page >= max_page, on_click=shift_page, args=(1, max_page), width="stretch")
-if source == "sample":
-    caption("Original 12,000-work detailed sample",
-            "Title search is literal and case-insensitive; citation sorting is descriptive, not a quality ranking.")
-else:
-    caption(f"Verified local sync store, publications through {human_date(status['window_end'])}",
-            f"{status['application_rows']:,} works collected from OpenAlex with the study's population filter. "
-            "Not a sample: works appear as they are synced, citation counts are very young, and the primary "
-            "topic is OpenAlex's machine-assigned label. OpenAlex dates works that give only a year as "
-            "1 January, so that day is listed separately from January.")
+with st.expander("About these papers", icon=":material/info:"):
+    if source == "sample":
+        st.markdown("The study's detailed sample: 12,000 works from 2020–2025, not every AI or computer vision "
+                    "paper. The title search matches your words literally, ignoring case. The topic filter keeps "
+                    "works that have the topic among their OpenAlex topics; each row shows the primary topic, "
+                    "which OpenAlex assigns by machine. Citation counts depend on a paper's age and are not a "
+                    "quality ranking.")
+    else:
+        st.markdown(f"{status['application_rows']:,} works collected from OpenAlex with the study's population "
+                    f"filter, published through {human_date(status['window_end'])}. They are not a sample: works "
+                    "appear as they are synced. Their citation counts are very young, and the primary topic is "
+                    "OpenAlex's machine-assigned label. OpenAlex dates works that give only a year as 1 January, "
+                    "so that day is listed separately from January.")

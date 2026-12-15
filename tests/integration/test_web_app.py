@@ -197,7 +197,9 @@ def test_paper_explorer_browses_synced_works(tmp_path, monkeypatch, require_lfs)
     app.segmented_control(key="paper_source").set_value("synced").run()
     assert not app.exception, [error.value for error in app.exception]
     assert any("25 matching synced works" in caption.value for caption in app.caption)
-    assert len(app.expander) == 20 and "Synced segmentation paper" in app.expander[0].label
+    rows = [text.value for text in app.markdown if "Synced segmentation paper" in text.value]
+    assert len(rows) == 20 and "openalex.org/W" in rows[0]  # the title links to the OpenAlex page (no DOI)
+    assert any("Medical Image Segmentation" in caption.value for caption in app.caption)
     assert app.selectbox(key="paper_month").options == [
         "All months", "March 2026", "February 2026", "January 2026 · from 2 January",
         "Dated 1 January 2026 · mostly year-only"]
