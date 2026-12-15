@@ -27,7 +27,8 @@ from sklearn.metrics import f1_score
 from ai_research_trends.file_io import atomic_write_bytes, file_sha256
 from ai_research_trends.ml.final_experiments import INTEGRATED
 from ai_research_trends.ml.model_activation import (
-    active_model, model_lock, promote, promote_locked, rollback, verify_candidate,
+    active_model, model_lock, pointer_identity, promote, promote_locked, resume_requested_activation,
+    rollback, verify_candidate,
 )
 from ai_research_trends.ml.integrate_topic_data import near_cross_period_risks, quality_status
 from ai_research_trends.ml.topic_final_validation import make_pipeline
@@ -332,15 +333,19 @@ def _run(sync_root: Path, integrated: Path, base_dir: Path, output_root: Path, a
                         "detected_at_utc": datetime.now(timezone.utc).isoformat(),
                         "detected_while_attempting": f"{start}..{end}",
                         "retry": f"openalex-refresh-model --as-of {b + timedelta(days=15)} --execute"})
+    if execute and promote_on_pass and web_dir is None:
+        raise ValueError("Web package path required for automatic promotion")
     if run_dir.exists() or skip_path.exists():
         # One attempt per quarter: the daily retry window must never retrain,
         # overwrite a candidate, or re-litigate a recorded data shortfall.
-        return {**preview, "status": "already_attempted", "deployed": False,
-                "output_dir": str(run_dir if run_dir.exists() else skip_path)}
+        result = {**preview, "status": "already_attempted", "deployed": False,
+                  "output_dir": str(run_dir if run_dir.exists() else skip_path)}
+        if execute and promote_on_pass and run_dir.exists():
+            # The attempt that wrote the candidate may have stopped before the pointer moved.
+            result.update(resume_requested_activation(output_root, run_dir, web_dir))
+        return result
     if not execute:
         return preview
-    if promote_on_pass and web_dir is None:
-        raise ValueError("Web package path required for automatic promotion")
     snapshot = read_snapshot(sync_root)
     if snapshot.state == "invalid":
         raise ValueError(f"The published sync snapshot cannot be used: {snapshot.reason}")
@@ -454,6 +459,7 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
                   "web_manifest_sha256": manifest["web_manifest_sha256"],
                   "files": files, "historical_training_years": "2020-2025",
                   "promotion_requested": promote_on_pass,
+                  "scored_against": pointer_identity(output_root),
                   "activation_state": "read_active_json_pointer",
                   "provenance": run_provenance({
                       "application_sync_run": state.get("run_id"),
@@ -463,7 +469,7 @@ def _attempt(sync_root: Path, integrated: Path, base_dir: Path, output_root: Pat
         stage.rename(run_dir)
     if promote_on_pass and metrics["promotion_gate_passed"]:
         verify_candidate(run_dir, web_dir)
-        promote_locked(output_root, run_dir, web_dir)
+        promote_locked(output_root, run_dir, web_dir, action="promote_on_pass")
     return {**result, "deployed": promote_on_pass and metrics["promotion_gate_passed"],
             "output_dir": str(run_dir)}
 

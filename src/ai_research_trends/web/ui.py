@@ -17,6 +17,7 @@ import plotly.express as px
 import streamlit as st
 
 from ai_research_trends.web.evidence import ROOT
+from ai_research_trends.web import reading_list as saved
 from ai_research_trends.web.reading_list import ReadingList
 from ai_research_trends.web.service import (artifact_paths, doi_url, load_discovery, load_model, load_research,
                                             load_synced_works)
@@ -96,6 +97,20 @@ def forget(*keys: str) -> None:
 def reading_list() -> ReadingList:
     """The visitor's saved papers; they last as long as the browser session."""
     return st.session_state.setdefault("reading_list", {})
+
+
+def toggle_saved(paper: dict) -> None:
+    if not saved.save(reading_list(), paper):
+        saved.remove(reading_list(), paper["work_id"])
+
+
+def save_button(container, paper: dict, *, key_prefix: str) -> None:
+    """Save or Remove, for one paper on any page; the reading list is the same everywhere."""
+    kept = saved.is_saved(reading_list(), paper["work_id"])
+    container.button("Remove" if kept else "Save", key=f"{key_prefix}_{paper['work_id'].rsplit('/', 1)[-1]}",
+                     icon=":material/bookmark_remove:" if kept else ":material/bookmark_add:",
+                     help="Remove this paper from your reading list" if kept else "Add this paper to your reading list",
+                     on_click=toggle_saved, args=(paper,), width="stretch")
 
 
 # Inputs of Paper Explorer; its topic filter is the same for both sources.

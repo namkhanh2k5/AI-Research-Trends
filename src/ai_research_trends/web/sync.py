@@ -21,7 +21,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -51,6 +51,8 @@ MIN_DATE = date(2026, 1, 1)
 MAX_RECORDS_LIMIT = 60000
 # A regular sync re-observes every date at least once more 14 days later.
 DEFAULT_LOOKBACK_DAYS = 14
+# OpenAlex accepts up to 100 OR-ed values in one filter.
+LOOKUP_BATCH = 100
 APP_COLUMNS = ("work_id", "title", "abstract", "publication_date", "publication_year",
                "work_type", "doi", "primary_topic_id", "cited_by_count",
                "first_seen_at_utc", "last_seen_at_utc")
@@ -296,11 +298,75 @@ def planned_windows(counts: dict[date, int], *, target: int, day_cap: int) -> li
     return windows
 
 
-def _merge_application(previous: Path | None, new_rows: list[dict[str, Any]]) -> tuple[pd.DataFrame, dict[str, int]]:
+def recheck_missing(client: OpenAlexClient, previous: Path | None, start: date, end: date,
+                    seen: set[str]) -> tuple[list[dict[str, Any]], list[str], dict[str, Any]]:
+    """Look up, by ID, the stored works of this window that the re-scan no longer returned.
+
+    A work that is retracted, out of scope or gone (deleted, or merged into
+    another ID) is removed. One still in scope under the same ID (its
+    publication date moved) is kept and updated; a merged work's new ID is
+    added when it is in scope. Returns ``(rows to merge, IDs to remove, record)``.
+    A failed lookup removes nothing; the next re-scan of the window tries again.
+    """
+    if previous is None:
+        return [], [], {"missing_from_window": 0}
+    stored = pd.read_parquet(previous, columns=["work_id", "publication_date"])
+    dates = stored.publication_date.astype(str)
+    in_window = stored.work_id[(dates >= start.isoformat()) & (dates <= end.isoformat())]
+    missing = sorted(set(in_window) - seen)
+    record: dict[str, Any] = {"missing_from_window": len(missing)}
+    if not missing:
+        return [], [], record
+    today = datetime.now(timezone.utc).date()
+    rows: list[dict[str, Any]] = []
+    removed: dict[str, str] = {}
+    added: set[str] = set()
+    try:
+        for first in range(0, len(missing), LOOKUP_BATCH):
+            batch = missing[first:first + LOOKUP_BATCH]
+            _, payload = _page_request(client, {
+                "filter": "openalex:" + "|".join(wid.rsplit("/", 1)[-1] for wid in batch),
+                "per_page": LOOKUP_BATCH})
+            results = parse_list_response(payload).results
+            if len(results) > len(batch):
+                raise ValueError("ID lookup returned more works than were requested")
+            found = {canonical_work_id(work.get("id", "")): work for work in results}
+            retrieved_at = utc_now()
+            for wid in batch:
+                work = found.pop(wid, None)
+                if work is None:
+                    removed[wid] = "not_found_or_merged"
+                elif work.get("is_retracted") is not False:
+                    removed[wid] = "retracted"
+                else:
+                    try:
+                        rows.append(normalize_application_work(work, MIN_DATE, today, retrieved_at))
+                    except ValueError:
+                        removed[wid] = "out_of_scope"
+            for wid, work in found.items():  # new IDs of merged works
+                if wid in seen or wid in added:
+                    continue
+                try:
+                    rows.append(normalize_application_work(work, MIN_DATE, today, retrieved_at))
+                    added.add(wid)
+                except ValueError:
+                    pass
+    except (OpenAlexError, ValueError) as exc:
+        return [], [], {**record, "lookup_error": f"{type(exc).__name__}: {exc}", "removed": 0}
+    reasons = sorted(set(removed.values()))
+    return rows, sorted(removed), {
+        **record, "removed": len(removed),
+        "removed_by_reason": {reason: sorted(w for w, r in removed.items() if r == reason) for reason in reasons},
+        "kept_with_new_metadata": len(rows) - len(added), "added_merge_targets": sorted(added)}
+
+
+def _merge_application(previous: Path | None, new_rows: list[dict[str, Any]],
+                       remove: Iterable[str] = ()) -> tuple[pd.DataFrame, dict[str, int]]:
     old = pd.read_parquet(previous) if previous is not None else pd.DataFrame(columns=APP_COLUMNS)
     if old.work_id.duplicated().any():
         raise ValueError("Existing application store has duplicate Work IDs")
     current = {str(row["work_id"]): row for row in old.to_dict("records")}
+    removed = sum(current.pop(wid, None) is not None for wid in remove)
     added = updated = unchanged = 0
     for row in new_rows:
         prior = current.get(row["work_id"])
@@ -315,7 +381,7 @@ def _merge_application(previous: Path | None, new_rows: list[dict[str, Any]]) ->
         current[row["work_id"]] = row
     result = pd.DataFrame([current[key] for key in sorted(current)], columns=APP_COLUMNS)
     return result, {"newly_observed_ids": added, "observed_metadata_updates": updated,
-                    "unchanged_reobservations": unchanged}
+                    "unchanged_reobservations": unchanged, "removed_ids": removed}
 
 
 def _quarantine_orphans(run_dir: Path, known: set[str]) -> None:
@@ -444,7 +510,10 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                     raise ValueError("Published application source changed")
             else:
                 previous = None
-            frame, changes = _merge_application(previous, rows)
+            # Works that left this window are looked up by ID before they are dropped.
+            rechecked_rows, removed_ids, recheck = recheck_missing(client, previous, start, end, seen)
+            retrieved = len(rows)
+            frame, changes = _merge_application(previous, rows + rechecked_rows, removed_ids)
             app_path = run_dir / "application_works.parquet"
             stage = run_dir / ".application_works.partial"
             frame.to_parquet(stage, index=False)
@@ -453,7 +522,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             os.replace(stage, app_path)
             app_hash = file_sha256(app_path)
             # Release the in-memory store before the index rebuild re-reads it.
-            app_rows, retrieved = len(frame), len(rows)
+            app_rows = len(frame)
             del frame, rows
             _return_freed_memory()
             _write_json(run_dir / "application_manifest.json", {
@@ -484,7 +553,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
                                  "original_works_sha256": built["source"]["source_works_sha256"],
                                  "web_manifest_sha256": built["source"]["web_manifest_sha256"]}),
                              "retrieved": retrieved, "unique_ids": len(seen), "application_rows": app_rows,
-                             "changes": changes, "application_sha256": app_hash,
+                             "changes": changes, "rechecked": recheck, "application_sha256": app_hash,
                              "index": str(index.resolve()),
                              "storage_bytes": sum(path.stat().st_size for path in run_dir.rglob("*") if path.is_file())})
             _write_json(manifest_path, manifest)

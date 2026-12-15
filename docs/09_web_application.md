@@ -37,7 +37,9 @@ brain tumours in MRI scans, for example:
    Paper Explorer with only that topic selected (466 works of the sample). The
    keyword `MRI` narrows it to 29. Every filter can be changed there, and *Clear
    filters* removes them all.
-3. **Reading list.** *Save* keeps a paper, once per OpenAlex Work ID. The list,
+3. **Reading list.** *Save* keeps a paper, once per OpenAlex Work ID. Paper
+   Explorer and the similar-paper results of *Classify My Research* both have
+   it and add to the same list. The list,
    the filters and the page number stay while you visit other pages. *Reading
    List* shows the saved papers and downloads them as CSV with title, year and
    a DOI link, or the OpenAlex page when there is no DOI. Closing or reloading
@@ -192,11 +194,26 @@ hand. Use
 explicit `--from-date` and `--to-date` for a bounded manual
 backfill. The 2020–2025 research corpus definition is not changed.
 
+**Works that leave a re-scanned window.** When a window is scanned again, any
+stored Work ID from that window that the scan no longer returns is looked up by
+ID (up to 100 IDs per request, `filter=openalex:W…|W…`). A work that is now
+retracted, out of scope (type, subfield, or a date outside 2026 to today) or
+gone is removed from the store, so it leaves Paper Explorer, Paper Discovery and
+the quarterly refresh training data at the next published run. OpenAlex answers
+a merged ID with the work it was merged into; the old ID is removed and the new
+one is kept if it is in scope. A work that is still in scope under the same ID
+(its publication date moved) is kept with its new metadata. If the lookup fails,
+nothing is removed and the run is still published; the manifest's `rechecked`
+entry records the error, and the next re-scan of that window tries again. The
+manifest also lists the removed IDs by reason, and `changes.removed_ids` counts
+them. Only re-scanned windows are checked: there is no reconciliation of older
+dates.
+
 OpenAlex [documents](https://help.openalex.org/api/filtering/) that
 `from_created_date`, `from_updated_date` and their `to_` counterparts require
 Member+/Partner or older Premium/Institutional access. The free publication-date
 fallback cannot reliably find works with old publication dates newly indexed
-today, metadata updates outside the rolling window, merges or deletions. The
+today, or metadata updates, merges and deletions outside the rolling window. The
 manifest distinguishes *newly observed IDs* from *observed metadata updates*;
 it cannot certify which IDs are newly indexed globally. An in-window work may
 have been published earlier than its sync timestamp. Counts from this mutable

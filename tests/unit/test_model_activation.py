@@ -10,7 +10,9 @@ import pytest
 import joblib
 
 from ai_research_trends.file_io import file_sha256
-from ai_research_trends.ml.model_activation import active_model, model_lock, promote, rollback, verify_candidate
+from ai_research_trends.ml.model_activation import (
+    StaleCandidate, active_model, model_lock, promote, rollback, verify_candidate,
+)
 from ai_research_trends.ml.quarterly_refresh import evaluate_promotion, split_recent_holdout
 from ai_research_trends.ml.quarterly_refresh import DEFAULT_OUTPUT, _source_rows, main as refresh_main, run
 from ai_research_trends.ml.topic_final_validation import make_pipeline
@@ -18,7 +20,9 @@ from ai_research_trends.web.service import artifact_paths, model_activation_stat
 from ai_research_trends.web.sync_state import SyncSnapshot
 
 
-def bundle(root: Path, web: Path, *, name: str = "candidate_20261001_20261231") -> Path:
+def bundle(root: Path, web: Path, *, name: str = "candidate_20261001_20261231",
+           after: Path | None = None) -> Path:
+    """A passed candidate judged against ``after`` (``None``: the frozen model)."""
     path = root / name
     path.mkdir(parents=True)
     web.mkdir(parents=True, exist_ok=True)
@@ -36,6 +40,8 @@ def bundle(root: Path, web: Path, *, name: str = "candidate_20261001_20261231") 
     (path / "manifest.json").write_text(json.dumps({"bundle_kind": "quarterly_refresh",
         "status": "complete", "promotion_gate_passed": True,
         "web_manifest_sha256": file_sha256(web / "manifest.json"),
+        "scored_against": {"directory": after.name if after else None,
+                           "manifest_sha256": file_sha256(after / "manifest.json") if after else None},
         "files": files}))
     return path
 
@@ -47,7 +53,7 @@ def test_promotion_changes_only_pointer_and_verifies_before_switch(tmp_path, mon
     promote(root, first, web)
     assert active_model(root, web) == first
     original_pointer = (root / "active.json").read_bytes()
-    second = bundle(root, web, name="candidate_20270101_20270331")
+    second = bundle(root, web, name="candidate_20270101_20270331", after=first)
     (second / "model.joblib").write_bytes(b"tampered")
     with pytest.raises(ValueError, match="checksum"):
         promote(root, second, web)
@@ -62,7 +68,7 @@ def test_atomic_pointer_failure_keeps_previous_model(tmp_path, monkeypatch):
     root, web = tmp_path / "models", tmp_path / "web"
     first = bundle(root, web)
     promote(root, first, web)
-    second = bundle(root, web, name="candidate_20270101_20270331")
+    second = bundle(root, web, name="candidate_20270101_20270331", after=first)
     prior = (root / "active.json").read_bytes()
     def interrupted(*_args):
         raise OSError("simulated atomic replacement failure")
@@ -374,7 +380,7 @@ def test_confirmation_band_uses_all_calibration_margins_like_the_frozen_bundle()
 def test_promotion_replaces_a_damaged_active_model_and_rollback_restores(tmp_path):
     root, web = tmp_path / "models", tmp_path / "web"
     first = bundle(root, web)
-    second = bundle(root, web, name="candidate_20270101_20270331")
+    second = bundle(root, web, name="candidate_20270101_20270331", after=first)
     promote(root, first, web)
     state = promote(root, second, web)
     assert state["previous_directory"] == first.name
@@ -430,6 +436,86 @@ def test_a_quarter_without_any_attempt_is_recorded_as_missed(tmp_path, monkeypat
     assert late["status"] == "complete"
 
 
+# ---------------------------------------------------------------- interrupted activation
+
+def _interrupted_quarter(tmp_path, monkeypatch):
+    """The timer's attempt stops after writing a passed candidate, before the pointer moves."""
+    sync, integrated, base, output, web, _ = _quarterly_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.evaluate_promotion", _fake_gate([]))
+    def power_cut(*_args, **_kwargs):
+        raise OSError("simulated power cut before the pointer moved")
+    with monkeypatch.context() as patch:
+        patch.setattr("ai_research_trends.ml.quarterly_refresh.promote_locked", power_cut)
+        with pytest.raises(OSError, match="power cut"):
+            run(sync, integrated, base, output, date(2027, 1, 15),
+                execute=True, promote_on_pass=True, web_dir=web)
+    candidate = output / "candidate_20261001_20261231"
+    assert candidate.is_dir() and active_model(output, web) is None
+    # Any further run must reuse the candidate, never train or evaluate again.
+    for name in ("evaluate_candidate", "evaluate_promotion"):
+        monkeypatch.setattr(f"ai_research_trends.ml.quarterly_refresh.{name}",
+                            lambda *_: pytest.fail("A quarter with a candidate must not be retrained"))
+    def again(day=16):
+        return run(sync, integrated, base, output, date(2027, 1, day),
+                   execute=True, promote_on_pass=True, web_dir=web)
+    return output, web, candidate, again
+
+
+def test_an_interrupted_activation_is_finished_once_by_the_next_run(tmp_path, monkeypatch):
+    output, web, candidate, again = _interrupted_quarter(tmp_path, monkeypatch)
+    manifest = json.loads((candidate / "manifest.json").read_text())
+    assert manifest["scored_against"] == {"directory": None, "manifest_sha256": None}
+    resumed = again()
+    assert resumed["status"] == "already_attempted" and resumed["activation"] == "resumed"
+    assert resumed["deployed"] and active_model(output, web) == candidate
+    quiet = again(17)
+    assert "activation" not in quiet and not quiet["deployed"]
+    log = [json.loads(line) for line in (output / "activation_log.jsonl").read_text().splitlines()]
+    assert [(entry["action"], entry["directory"]) for entry in log] == [("resume", candidate.name)]
+
+
+def test_a_candidate_judged_against_another_model_is_stale(tmp_path, monkeypatch):
+    output, web, candidate, again = _interrupted_quarter(tmp_path, monkeypatch)
+    # Meanwhile someone activates a different model by hand.
+    other = bundle(output, web, name="candidate_20260701_20260930")
+    promote(output, other, web)
+    result = again()
+    assert result["activation"] == "stale" and not result["deployed"]
+    assert "judged against the frozen original model" in result["reason"]
+    assert json.loads(Path(result["stale_record"]).read_text())["candidate"] == candidate.name
+    assert active_model(output, web) == other
+    assert again(17)["activation"] == "stale" and active_model(output, web) == other
+    # A manual promotion applies the same rule.
+    with pytest.raises(StaleCandidate, match=f"but {other.name} is served now"):
+        promote(output, candidate, web)
+    assert active_model(output, web) == other
+
+
+def test_a_rolled_back_candidate_is_not_activated_again(tmp_path, monkeypatch):
+    sync, integrated, base, output, web, _ = _quarterly_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr("ai_research_trends.ml.quarterly_refresh.evaluate_promotion", _fake_gate([]))
+    first = run(sync, integrated, base, output, date(2027, 1, 15),
+                execute=True, promote_on_pass=True, web_dir=web)
+    assert first["deployed"]
+    rollback(output, web)
+    assert active_model(output, web) is None
+    later = run(sync, integrated, base, output, date(2027, 1, 16),
+                execute=True, promote_on_pass=True, web_dir=web)
+    assert later["activation"].startswith("not resumed") and not later["deployed"]
+    assert active_model(output, web) is None
+
+
+def test_a_candidate_without_a_judged_against_record_is_refused(tmp_path):
+    root, web = tmp_path / "models", tmp_path / "web"
+    candidate = bundle(root, web)
+    data = json.loads((candidate / "manifest.json").read_text())
+    del data["scored_against"]
+    (candidate / "manifest.json").write_text(json.dumps(data))
+    with pytest.raises(StaleCandidate, match="does not record"):
+        promote(root, candidate, web)
+    assert not (root / "active.json").exists()
+
+
 # ---------------------------------------------------------------- overlapping commands
 
 def test_overlapping_refreshes_of_one_quarter_train_and_activate_once(tmp_path, monkeypatch):
@@ -471,8 +557,8 @@ def test_promotion_and_rollback_wait_their_turn_and_keep_the_pointer_history(tmp
 
     root, web = tmp_path / "models", tmp_path / "web"
     first = bundle(root, web)
-    second = bundle(root, web, name="candidate_20270101_20270331")
-    third = bundle(root, web, name="candidate_20270401_20270630")
+    second = bundle(root, web, name="candidate_20270101_20270331", after=first)
+    third = bundle(root, web, name="candidate_20270401_20270630", after=second)
     promote(root, first, web)
     verifying, proceed = threading.Event(), threading.Event()
     original = model_activation.verify_candidate

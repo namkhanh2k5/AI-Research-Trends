@@ -170,14 +170,32 @@ openalex-refresh-model --promote candidate_20261001_20261231  # activate a candi
 openalex-refresh-model --rollback                              # previous candidate, or the frozen model
 ```
 
-`--promote` covers a candidate made without `--promote-on-pass` or a promotion
-that was interrupted; it still verifies the bundle and refuses one whose gates
-failed. Refresh, promotion and rollback hold one lock (`.refresh.lock` in the
-model folder), so they cannot overlap; a second command reports that the folder is
-busy and exits with code 1 without changing anything. `--rollback` re-activates the previously active candidate after
-verifying it, or, when there is none, moves `active.json` aside (kept as
-`inactive_<time>.json`) so the website uses the frozen model. A damaged active
-bundle blocks neither command.
+`--promote` covers a candidate made without `--promote-on-pass`; it still
+verifies the bundle and refuses one whose gates failed. Refresh, promotion and
+rollback hold one lock (`.refresh.lock` in the model folder), so they cannot
+overlap; a second command reports that the folder is busy and exits with code 1
+without changing anything. `--rollback` re-activates the previously active
+candidate after verifying it, or, when there is none, moves `active.json` aside
+(kept as `inactive_<time>.json`) so the website uses the frozen model. A
+damaged active bundle blocks neither command. Every pointer change is appended
+to `activation_log.jsonl` in the model folder.
+
+**Judged against which model.** A candidate's manifest records, as
+`scored_against`, the model that was served when its gates were computed (the
+active pointer's folder and manifest hash, or `null` for the frozen model).
+Both automatic and manual promotion refuse a candidate whose recorded model is
+no longer the one served: its gate result compared it with a different model.
+Train a new candidate instead. A rollback skips this check, because it returns
+to a model that was served before.
+
+**Interrupted activation.** If the run that wrote a passed candidate stopped
+before the pointer moved (power cut, killed process), the next timer firing in
+the retry window finishes the job without training again. It activates the
+candidate only if it was made with `--promote-on-pass`, its gates passed, it
+was never served before (a rolled-back candidate stays rolled back), and its
+recorded model is still served. When that model has changed, the candidate is
+left alone and `stale_<candidate>.json` records why; later firings do not try
+it again.
 
 These gates cannot prove human semantic correctness, full OpenAlex coverage,
 or improvement for every class. The outside group means works whose OpenAlex

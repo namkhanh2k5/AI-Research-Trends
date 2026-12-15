@@ -118,6 +118,30 @@ def test_suggest_keeps_discovery_and_confirmed_topic(require_lfs):
     assert not shown(app.warning, "text-quality floor")  # this abstract has more than 30 words
 
 
+def test_discovery_results_are_saved_to_the_reading_list(require_lfs):
+    needs(require_lfs, index=True)
+    app = classify_page()
+    write_draft(app, TITLE, ABSTRACT)
+    click(app, "Find similar papers")
+    first, second = app.session_state["discovery_result"]["items"][:2]
+    saves = [button for button in app.button if button.label == "Save"]
+    assert len(saves) == len(app.session_state["discovery_result"]["items"])
+    saves[0].click().run()
+    assert list(app.session_state["reading_list"]) == [first["work_id"]]
+    # The saved paper's button now removes it; the next Save is the second result.
+    assert [button.label for button in app.button if button.label in {"Save", "Remove"}][:2] == ["Remove", "Save"]
+    click(app, "Save")
+    assert list(app.session_state["reading_list"]) == [first["work_id"], second["work_id"]]
+    assert app.session_state["reading_list"][first["work_id"]]["title"] == first["title"]
+    assert any(link.label == "Reading list (2)" for link in app.get("page_link"))
+    click(app, "Remove")
+    assert list(app.session_state["reading_list"]) == [second["work_id"]]
+    # The list is the one Paper Explorer and the Reading List page use.
+    app.switch_page("views/reading_list.py").run()
+    assert not app.exception, [error.value for error in app.exception]
+    assert app.session_state["reading_list"][second["work_id"]]["work_id"] == second["work_id"]
+
+
 def test_short_abstract_warning_is_shown_with_the_suggestion(require_lfs):
     needs(require_lfs, model=True)
     app = classify_page()

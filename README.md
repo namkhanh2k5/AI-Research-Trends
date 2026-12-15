@@ -27,7 +27,8 @@ Say you have just chosen a thesis on **segmenting brain tumours in MRI scans**:
    the browser session.
 
 If you already have a draft, *Classify My Research* suggests topics from its
-title and abstract, and you confirm one yourself.
+title and abstract, and you confirm one yourself. It also finds papers with
+similar text, which you can save to the same reading list.
 
 *Paper Explorer* always has the 2020–2025 sample. Works from 2026 onward are a
 second source, available only after [a sync](#keeping-the-app-up-to-date-optional)

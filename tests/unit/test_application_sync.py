@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from ai_research_trends.crawling.openalex_client import OpenAlexError
 from ai_research_trends.file_io import file_sha256
 from ai_research_trends.web.paper_discovery import PaperDiscovery, build_index, verify_index
 from ai_research_trends.web import sync as sync_module
@@ -118,6 +119,91 @@ def test_success_idempotence_and_index_contains_new_paper(tmp_path, source):
     assert second["application_rows"] == 1
     assert file_sha256(source[0]) == source[3]
     assert len(list((tmp_path / "app" / "runs").iterdir())) == 2
+
+
+class LookupClient:
+    """Serves the 2026-01-02 window on one page and answers by-ID lookups from ``by_id``."""
+
+    def __init__(self, window, by_id=None, *, fail_lookup=False):
+        self.window, self.by_id, self.fail_lookup = window, by_id or {}, fail_lookup
+        self.lookups = []
+
+    def request(self, path, params):
+        assert path == "works"
+        if params["filter"].startswith("openalex:"):
+            requested = params["filter"].removeprefix("openalex:").split("|")
+            self.lookups.append(requested)
+            if self.fail_lookup:
+                raise OpenAlexError("OpenAlex request failed after retries: timeout")
+            results = [self.by_id[wid] for wid in requested if wid in self.by_id]
+            return Response(page(results, len(results), None))
+        assert params["filter"] == publication_filter(date(2026, 1, 2), date(2026, 1, 2))
+        offset = 0 if params["cursor"] == "*" else int(params["cursor"])
+        end = offset + params["per_page"]
+        return Response(page(self.window[offset:end], len(self.window),
+                             str(end) if end < len(self.window) else None))
+
+
+def _window_sync(tmp_path, source, client):
+    original, web, old_index, _ = source
+    return sync(root=tmp_path / "app", original_works=original, web_dir=web, original_index=old_index,
+                client=client, start=date(2026, 1, 2), end=date(2026, 1, 2), per_page=100,
+                max_records=10, rebuild_index=lambda a, b, c, **kw: build_index(a, b, c, min_df=1, **kw))
+
+
+def _stored_ids(tmp_path):
+    return sorted(pd.read_parquet(status_of(tmp_path / "app")["application_works"]).work_id)
+
+
+def test_works_that_leave_a_rescanned_window_are_looked_up_before_removal(tmp_path, source):
+    first = [work(n, f"Neural translation with attention study {n}") for n in (2, 3, 4, 5, 6, 7)]
+    _window_sync(tmp_path, source, LookupClient(first))
+    retracted = {**work(3, "Neural translation with attention study 3"), "is_retracted": True}
+    moved = work(5, "Neural translation with attention study 5", day="2026-01-10")
+    dataset = {**work(6, "Neural translation with attention study 6"), "type": "dataset"}
+    merged_into = work(9, "Neural translation with attention study 9", day="2026-01-03")
+    # W2 is still in the window; W4 was merged into W9; W7 is gone.
+    client = LookupClient(first[:1], {"W3": retracted, "W5": moved, "W6": dataset, "W4": merged_into})
+    result = _window_sync(tmp_path, source, client)
+    assert client.lookups == [["W3", "W4", "W5", "W6", "W7"]]
+    assert _stored_ids(tmp_path) == [f"https://openalex.org/W{n}" for n in (2, 5, 9)]
+    recheck = result["rechecked"]
+    assert recheck["missing_from_window"] == 5 and recheck["removed"] == 4
+    assert recheck["removed_by_reason"] == {
+        "not_found_or_merged": ["https://openalex.org/W4", "https://openalex.org/W7"],
+        "out_of_scope": ["https://openalex.org/W6"], "retracted": ["https://openalex.org/W3"]}
+    assert recheck["added_merge_targets"] == ["https://openalex.org/W9"]
+    assert result["changes"]["removed_ids"] == 4
+    store = pd.read_parquet(status_of(tmp_path / "app")["application_works"]).set_index("work_id")
+    assert store.loc["https://openalex.org/W5", "publication_date"] == "2026-01-10"
+    index = PaperDiscovery(Path(status_of(tmp_path / "app")["index"]))
+    assert "https://openalex.org/W3" not in set(index.papers.work_id)
+    assert "https://openalex.org/W9" in set(index.papers.work_id)
+
+
+def test_a_failed_lookup_removes_nothing(tmp_path, source):
+    first = [work(n, f"Neural translation with attention study {n}") for n in (2, 3)]
+    _window_sync(tmp_path, source, LookupClient(first))
+    client = LookupClient(first[:1], fail_lookup=True)
+    result = _window_sync(tmp_path, source, client)
+    assert result["status"] == "complete" and client.lookups == [["W3"]]
+    assert "timeout" in result["rechecked"]["lookup_error"] and result["rechecked"]["removed"] == 0
+    assert _stored_ids(tmp_path) == ["https://openalex.org/W2", "https://openalex.org/W3"]
+
+
+def test_lookups_are_batched_by_one_hundred_ids(tmp_path, source):
+    first = [work(n, f"Neural translation with attention study {n}") for n in range(1000, 1150)]
+    original, web, old_index, _ = source
+    sync(root=tmp_path / "app", original_works=original, web_dir=web, original_index=old_index,
+         client=LookupClient(first), start=date(2026, 1, 2), end=date(2026, 1, 2), per_page=100,
+         max_records=200, rebuild_index=lambda a, b, c, **kw: build_index(a, b, c, min_df=1, **kw))
+    client = LookupClient([], {f"W{n}": work(n, f"Neural translation with attention study {n}")
+                                for n in range(1000, 1150)})
+    sync(root=tmp_path / "app", original_works=original, web_dir=web, original_index=old_index,
+         client=client, start=date(2026, 1, 2), end=date(2026, 1, 2), per_page=100,
+         max_records=200, rebuild_index=lambda a, b, c, **kw: build_index(a, b, c, min_df=1, **kw))
+    assert [len(batch) for batch in client.lookups] == [100, 50]
+    assert len(_stored_ids(tmp_path)) == 150
 
 
 def test_interruption_resume_and_changed_membership_fails(tmp_path, source):

@@ -7,6 +7,11 @@ Training a quarter, promoting and rolling back all read the pointer and then
 replace it, so each holds one lock on the model folder for the whole operation
 (``model_lock``). A second one that starts meanwhile stops with an error
 instead of overwriting the pointer history.
+
+A candidate's gates are judged against the model being served when it was
+trained, recorded as ``scored_against``. It is activated only while that model
+is still the one served; otherwise it is stale. Every pointer change is
+appended to ``activation_log.jsonl``.
 """
 
 from __future__ import annotations
@@ -88,6 +93,86 @@ def _pointer_directory(root: Path) -> str | None:
     return name if isinstance(name, str) and name.startswith("candidate_") and Path(name).name == name else None
 
 
+class StaleCandidate(ValueError):
+    """The model a candidate was judged against is no longer the one being served."""
+
+
+def pointer_identity(root: Path) -> dict:
+    """The model being served: the pointer's candidate and manifest hash, or ``None`` for the frozen model."""
+    pointer = root / "active.json"
+    if not pointer.exists():
+        return {"directory": None, "manifest_sha256": None}
+    state = json.loads(pointer.read_text())
+    return {"directory": state.get("directory"), "manifest_sha256": state.get("manifest_sha256")}
+
+
+def _describe(identity: dict) -> str:
+    return identity["directory"] or "the frozen original model"
+
+
+def check_scored_against(root: Path, candidate: Path, manifest: dict) -> None:
+    """Refuse a candidate whose gates were judged against a model that is no longer served."""
+    recorded = manifest.get("scored_against")
+    if not isinstance(recorded, dict):
+        raise StaleCandidate(f"{candidate.name} does not record which model it was judged against")
+    try:
+        current = pointer_identity(root)
+    except (OSError, ValueError, AttributeError) as exc:
+        raise StaleCandidate(f"The active model pointer cannot be read: {exc}") from exc
+    if current != recorded:
+        raise StaleCandidate(f"{candidate.name} was judged against {_describe(recorded)}, "
+                             f"but {_describe(current)} is served now; train a new candidate instead")
+
+
+def _log_activation(root: Path, action: str, directory: str | None, previous: str | None) -> None:
+    line = {"at_utc": datetime.now(timezone.utc).isoformat(), "action": action,
+            "directory": directory, "previous_directory": previous}
+    with (root / "activation_log.jsonl").open("a") as handle:
+        handle.write(json.dumps(line) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def was_activated(root: Path, name: str) -> bool:
+    """Whether ``name`` was ever served, according to the activation log."""
+    try:
+        lines = (root / "activation_log.jsonl").read_text().splitlines()
+    except FileNotFoundError:
+        return False
+    entries = [json.loads(line) for line in lines if line.strip()]
+    return any(name in (entry.get("directory"), entry.get("previous_directory")) for entry in entries)
+
+
+def resume_requested_activation(root: Path, candidate: Path, web_dir: Path) -> dict:
+    """Finish an automatic activation that stopped after the candidate was written.
+
+    For a caller that holds ``model_lock(root)``. Only a candidate trained with
+    ``--promote-on-pass`` whose gates passed, which is not served and was never
+    served before (a rolled-back candidate stays rolled back), is activated, and
+    only while the model it was judged against is still served. Otherwise it is
+    recorded as stale once and left alone.
+    """
+    root, candidate = root.resolve(), candidate.resolve()
+    manifest = json.loads((candidate / "manifest.json").read_text())
+    if not (manifest.get("promotion_requested") and manifest.get("promotion_gate_passed")):
+        return {}
+    if _pointer_directory(root) == candidate.name:
+        return {}
+    if was_activated(root, candidate.name):
+        return {"activation": "not resumed: this candidate was served before and was replaced or rolled back"}
+    record = root / f"stale_{candidate.name}.json"
+    if record.exists():
+        return {"activation": "stale", "stale_record": str(record)}
+    try:
+        state = promote_locked(root, candidate, web_dir, action="resume")
+    except StaleCandidate as exc:
+        atomic_write_bytes(record, (json.dumps({
+            "candidate": candidate.name, "status": "stale", "reason": str(exc),
+            "detected_at_utc": datetime.now(timezone.utc).isoformat()}, indent=2) + "\n").encode())
+        return {"activation": "stale", "reason": str(exc), "stale_record": str(record)}
+    return {"activation": "resumed", "deployed": True, "active_pointer": state}
+
+
 def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
     """Verify first; atomically publish a pointer only after all gates pass.
 
@@ -98,13 +183,19 @@ def promote(root: Path, candidate: Path, web_dir: Path) -> dict:
         return promote_locked(root, candidate, web_dir)
 
 
-def promote_locked(root: Path, candidate: Path, web_dir: Path) -> dict:
-    """``promote`` for a caller that already holds ``model_lock(root)``."""
+def promote_locked(root: Path, candidate: Path, web_dir: Path, *, action: str = "promote") -> dict:
+    """``promote`` for a caller that already holds ``model_lock(root)``.
+
+    A rollback returns to a model that was served before, so it skips the
+    check that the candidate's judged-against model is still served.
+    """
     root = root.resolve()
     candidate = candidate.resolve()
     if candidate.parent != root or not candidate.name.startswith("candidate_"):
         raise ValueError("Candidate must be an immutable direct child of model root")
-    verify_candidate(candidate, web_dir)
+    manifest = verify_candidate(candidate, web_dir)
+    if action != "rollback":
+        check_scored_against(root, candidate, manifest)
     previous_problem = None
     try:
         previous = active_model(root, web_dir)
@@ -118,6 +209,7 @@ def promote_locked(root: Path, candidate: Path, web_dir: Path) -> dict:
     if previous_problem:
         state["previous_invalid_reason"] = previous_problem
     atomic_write_bytes(root / "active.json", (json.dumps(state, indent=2) + "\n").encode())
+    _log_activation(root, action, candidate.name, previous_name)
     return state
 
 
@@ -143,11 +235,13 @@ def _rollback_locked(root: Path, web_dir: Path) -> dict:
     if isinstance(previous, str) and previous:
         if not previous.startswith("candidate_") or Path(previous).name != previous:
             raise ValueError("Unsafe previous model pointer")
-        state = promote_locked(root, root / previous, web_dir)
+        state = promote_locked(root, root / previous, web_dir, action="rollback")
         return {**state, "rolled_back": True}
+    current = _pointer_directory(root)
     retired = root / f"inactive_{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}.json"
     os.replace(pointer, retired)
     fsync_directory(root)
+    _log_activation(root, "rollback", None, current)
     return {"directory": None, "rolled_back": True, "active": "frozen original model",
             "retired_pointer": retired.name}
 

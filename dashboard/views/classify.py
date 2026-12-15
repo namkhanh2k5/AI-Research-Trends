@@ -16,8 +16,8 @@ from ai_research_trends.web.service import (
     validate_draft,
 )
 from ai_research_trends.web.ui import (
-    forget, header, human_date, human_time, md_escape, model, paper_discovery, record_links, remember, research_data,
-    show_brief, sync_unavailable,
+    forget, header, human_date, human_time, md_escape, model, paper_discovery, reading_list, record_links, remember,
+    research_data, save_button, show_brief, sync_unavailable,
 )
 
 # Caveats the model attaches to every suggestion; any other warning is about this draft and is shown prominently.
@@ -240,15 +240,19 @@ def show_discovery(found: dict, topics: dict[str, str]) -> None:
                "are descriptive, not a quality score")
     if not found["items"]:
         st.info("No indexed papers match this text and filter combination. Try broader wording or remove a filter.")
+        return
+    st.page_link("views/reading_list.py", label=f"Reading list ({len(reading_list())})", icon=":material/bookmarks:")
     for rank, paper in enumerate(found["items"], 1):
         topic_name = (topics.get(paper["primary_topic_id"].rsplit("/", 1)[-1], "Other native OpenAlex topic")
                       if paper.get("primary_topic_id") else "Topic unavailable")
         with st.container(border=True):
-            st.markdown(f"**{rank}. {md_escape(paper['title'])}**")
-            st.caption(f"{paper['publication_year']} · {paper['work_type']} · {topic_name} · textual cosine "
-                       f"similarity {paper['similarity']:.3f} · {paper['text_status'].replace('_', ' ')} · "
-                       f"{paper['cited_by_count']:,} observed citations")
-            st.markdown(record_links(paper["work_id"], paper.get("doi")))
+            text, action = st.columns([6, 1])
+            text.markdown(f"**{rank}. {md_escape(paper['title'])}**")
+            text.caption(f"{paper['publication_year']} · {paper['work_type']} · {topic_name} · textual cosine "
+                         f"similarity {paper['similarity']:.3f} · {paper['text_status'].replace('_', ' ')} · "
+                         f"{paper['cited_by_count']:,} observed citations")
+            text.markdown(record_links(paper["work_id"], paper.get("doi")))
+            save_button(action, paper, key_prefix="discovery_save")
 
 
 # ---------------------------------------------------------------- the page

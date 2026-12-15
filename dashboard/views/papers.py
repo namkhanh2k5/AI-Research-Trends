@@ -8,7 +8,8 @@ from ai_research_trends.analysis.paper_query import page_count, page_of
 from ai_research_trends.web import reading_list as saved
 from ai_research_trends.web.service import match_synced, sync_snapshot
 from ai_research_trends.web.ui import (PAPER_FILTERS, caption, forget, header, human_date, md_escape, reading_list,
-                                       record_links, remember, research_data, sync_unavailable, synced_works)
+                                       record_links, remember, research_data, save_button, sync_unavailable,
+                                       synced_works)
 
 SORTS = {"publication_date_desc": "Newest first", "citations_desc": "Most cited first"}
 SOURCES = {"sample": "Original sample · 2020–2025", "synced": "Synced works · 2026 onward"}
@@ -27,11 +28,6 @@ def shift_page(step: int, last: int) -> None:
 
 def clear_filters() -> None:
     forget(*PAPER_FILTERS)
-
-
-def toggle_saved(paper: dict) -> None:
-    if not saved.save(reading_list(), paper):
-        saved.remove(reading_list(), paper["work_id"])
 
 
 def choose(column, label: str, key: str, options: list, format_func, **kwargs):
@@ -98,10 +94,7 @@ def show_paper(paper: dict, source: str) -> None:
             details.append(f"OA: {paper['oa_status']}")
         st.caption(" · ".join(details))
         st.markdown(record_links(paper["work_id"], paper.get("doi")))
-    action.button("Remove" if kept else "Save", key=f"save_{paper['work_id'].rsplit('/', 1)[-1]}",
-                  icon=":material/bookmark_remove:" if kept else ":material/bookmark_add:",
-                  help="Remove this paper from your reading list" if kept else "Add this paper to your reading list",
-                  on_click=toggle_saved, args=(paper,), width="stretch")
+    save_button(action, paper, key_prefix="save")
 
 
 data = research_data()
