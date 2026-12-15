@@ -84,6 +84,9 @@ What each page shows, and how to read it:
   break by Work ID. The indexed sample had 11,558 eligible papers; only 9,075
   have usable title **and** abstract for default comparisons. Title-only
   candidates are opt-in because their scores are not directly comparable.
+  Each result with an indexed abstract shows its first 300 characters, with
+  *Read the full abstract* for the rest (an abstract that only repeats the
+  title is not shown), and a *Save* button for the reading list.
 
 The discovery builder checks the Phase 3 works and web-package source hashes,
 deduplicates exact DOI and normalized title/abstract matches, repeats the title
@@ -93,7 +96,14 @@ and IDF are fitted on every historical paper plus synced papers in SHA-256(Work
 ID) order up to 30,000, and all papers are transformed in batches, which keeps
 peak memory near 2 GB for a full year of synced works. It saves a sparse matrix, portable
 vocabulary/IDF JSON and display metadata, with SHA-256 and sizes in an immutable
-manifest. It is Git-ignored and rebuildable; no full-text paper collection,
+manifest. The index keeps no abstracts. After a search, the page reads the
+abstracts of the results by Work ID from the original works file and the
+synced store, and only from a file whose SHA-256 is the one the index
+recorded. The synced store is sorted by Work ID and written in row groups of
+5,000 works, so this lookup skips most of the file (about 0.1 s; a store
+written before this change is a single row group and takes about 1.4 s). If
+the abstracts cannot be read, the results are shown without them. The index is
+Git-ignored and rebuildable; no full-text paper collection,
 live API call or automatic app-start rebuild is performed. Non-English content
 is retained but English-centric vocabulary can underperform. Search ranking
 is not a relevance, novelty or plagiarism judgement. No human relevance

@@ -53,6 +53,9 @@ MAX_RECORDS_LIMIT = 60000
 DEFAULT_LOOKBACK_DAYS = 14
 # OpenAlex accepts up to 100 OR-ed values in one filter.
 LOOKUP_BATCH = 100
+# The store is sorted by Work ID; small row groups let Paper Discovery read the
+# abstracts of a few results without decoding the whole file.
+ROW_GROUP_ROWS = 5000
 APP_COLUMNS = ("work_id", "title", "abstract", "publication_date", "publication_year",
                "work_type", "doi", "primary_topic_id", "cited_by_count",
                "first_seen_at_utc", "last_seen_at_utc")
@@ -516,7 +519,7 @@ def sync(*, root: Path, original_works: Path, web_dir: Path, original_index: Pat
             frame, changes = _merge_application(previous, rows + rechecked_rows, removed_ids)
             app_path = run_dir / "application_works.parquet"
             stage = run_dir / ".application_works.partial"
-            frame.to_parquet(stage, index=False)
+            frame.to_parquet(stage, index=False, row_group_size=ROW_GROUP_ROWS)
             with stage.open("rb") as handle:
                 os.fsync(handle.fileno())
             os.replace(stage, app_path)

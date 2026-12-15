@@ -12,8 +12,8 @@ from typing import NamedTuple
 import streamlit as st
 
 from ai_research_trends.web.service import (
-    artifact_paths, classify, discovery_path, draft_fingerprint, suggestion_message, sync_snapshot, topic_brief,
-    validate_draft,
+    abstract_snippet, artifact_paths, classify, discovery_abstracts, discovery_path, draft_fingerprint,
+    suggestion_message, sync_snapshot, topic_brief, validate_draft,
 )
 from ai_research_trends.web.ui import (
     forget, header, human_date, human_time, md_escape, model, paper_discovery, reading_list, record_links, remember,
@@ -226,13 +226,32 @@ def run_discovery(draft: Draft, filters: Filters, index_path: str, fingerprint: 
         return
     try:
         with st.spinner("Searching the verified local text index…"):
-            st.session_state["discovery_result"] = index.search(
+            found = index.search(
                 draft.title, draft.abstract, top_k=filters.top_k, year_min=filters.years[0],
                 year_max=filters.years[1], topic_id=filters.topic, work_type=filters.work_type,
                 include_title_only=filters.include_title_only)
+            add_abstracts(found, index.manifest["source"])
+        st.session_state["discovery_result"] = found
         st.session_state["discovery_fingerprint"] = fingerprint
     except ValueError as exc:  # the index loaded, so this is about the text the user entered
         st.error(f"Check your title and abstract: {exc}. {DISCOVERY_RULES}")
+
+
+def add_abstracts(found: dict, source: dict) -> None:
+    """Looked up once per search and kept with the result, so later reruns do not read the files again.
+
+    Abstracts only help the visitor choose; when they cannot be read, the results are shown without them.
+    """
+    try:
+        abstracts = discovery_abstracts([paper["work_id"] for paper in found["items"]], source)
+    except (OSError, ValueError, KeyError):
+        abstracts = {}
+    for paper in found["items"]:
+        abstract = abstracts.get(paper["work_id"])
+        # Some OpenAlex records repeat the title as the abstract; that adds nothing to read.
+        if (paper["text_status"] == "title_and_abstract" and abstract
+                and abstract.casefold() != " ".join(str(paper["title"]).split()).casefold()):
+            paper["abstract"] = abstract
 
 
 def show_discovery(found: dict, topics: dict[str, str]) -> None:
@@ -252,6 +271,11 @@ def show_discovery(found: dict, topics: dict[str, str]) -> None:
             text.caption(f"{paper['publication_year']} · {paper['work_type']} · {topic_name} · textual cosine "
                          f"similarity {paper['similarity']:.3f} · {paper['text_status'].replace('_', ' ')} · "
                          f"{paper['cited_by_count']:,} observed citations")
+            if paper.get("abstract"):
+                snippet, cut = abstract_snippet(paper["abstract"])
+                text.markdown(md_escape(snippet))
+                if cut:
+                    text.expander("Read the full abstract").markdown(md_escape(paper["abstract"]))
             text.markdown(record_links(paper["work_id"], paper.get("doi")))
             save_button(action, paper, key_prefix="discovery_save")
 

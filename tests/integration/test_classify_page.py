@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from ai_research_trends.web.service import artifact_paths, discovery_path, load_research
+from ai_research_trends.web.service import abstract_snippet, artifact_paths, discovery_path, load_research
+from ai_research_trends.web.ui import md_escape
 
 APP = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
 CLASSIFY = "views/classify.py"
@@ -124,6 +125,13 @@ def test_discovery_results_are_saved_to_the_reading_list(require_lfs):
     write_draft(app, TITLE, ABSTRACT)
     click(app, "Find similar papers")
     first, second = app.session_state["discovery_result"]["items"][:2]
+    # Each result with an indexed abstract shows its first lines, read from the verified source files.
+    shown_abstracts = [paper for paper in app.session_state["discovery_result"]["items"] if paper.get("abstract")]
+    assert shown_abstracts and all(paper["text_status"] == "title_and_abstract" for paper in shown_abstracts)
+    assert all(paper["abstract"].casefold() != paper["title"].casefold() for paper in shown_abstracts)
+    snippet, cut = abstract_snippet(shown_abstracts[0]["abstract"])
+    assert any(element.value == md_escape(snippet) for element in app.markdown)
+    assert any(expander.label == "Read the full abstract" for expander in app.expander) or not cut
     saves = [button for button in app.button if button.label == "Save"]
     assert len(saves) == len(app.session_state["discovery_result"]["items"])
     saves[0].click().run()

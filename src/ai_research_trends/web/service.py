@@ -13,6 +13,7 @@ from pathlib import Path
 from ai_research_trends.analysis.paper_query import full_topic_id, matching_papers, page_of
 from ai_research_trends.analysis.web_queries import ResearchData
 from ai_research_trends.artifact_paths import application_artifacts, application_sync_stale_hours
+from ai_research_trends.file_io import file_sha256
 from ai_research_trends.web import sync_state
 from ai_research_trends.web.sync_state import SyncSnapshot
 
@@ -118,6 +119,65 @@ def sync_snapshot() -> SyncSnapshot:
 def sync_status() -> dict | None:
     """The verified snapshot's status, or ``None`` when there is no usable one."""
     return sync_snapshot().status
+
+
+_SHA256: dict[tuple, str] = {}
+
+
+def _sha256_cached(path: Path) -> str:
+    key = _file_key(path)
+    if key not in _SHA256:
+        if len(_SHA256) > 8:
+            _SHA256.clear()
+        _SHA256[key] = file_sha256(path)
+    return _SHA256[key]
+
+
+def discovery_abstracts(work_ids: list[str], source: dict) -> dict[str, str]:
+    """Abstracts of a few search results, read from the files the index was built from.
+
+    The index stores no abstracts. A source file is read only when its checksum
+    is the one the index recorded (``source`` is the index manifest's
+    ``source``), so a result never shows another snapshot's text.
+    """
+    from ai_research_trends.web.paper_discovery import DEFAULT_WORKS
+
+    files = []
+    original = Path(__file__).resolve().parents[3] / DEFAULT_WORKS
+    if original.is_file() and _sha256_cached(original) == source.get("source_works_sha256"):
+        files.append(original)
+    status = sync_status()
+    if status and source.get("application_works_sha256") == status["application_sha256"]:
+        files.append(Path(status["application_works"]))  # its checksum was verified with the snapshot
+    return read_abstracts(work_ids, files)
+
+
+def read_abstracts(work_ids: list[str], files: list[Path]) -> dict[str, str]:
+    """``{Work ID: abstract}`` for the IDs found in ``files``; a missing or empty abstract is left out.
+
+    The synced store is sorted by Work ID and written in small row groups, so
+    reading a few IDs skips most of the file.
+    """
+    import pyarrow.parquet as pq
+
+    found: dict[str, str] = {}
+    for path in files:
+        wanted = [work_id for work_id in work_ids if work_id not in found]
+        if not wanted:
+            break
+        table = pq.read_table(path, columns=["work_id", "abstract"], filters=[("work_id", "in", wanted)])
+        for work_id, text in zip(table.column("work_id").to_pylist(), table.column("abstract").to_pylist()):
+            text = " ".join(str(text).split()) if text else ""
+            if text:
+                found[work_id] = text
+    return found
+
+
+def abstract_snippet(text: str, limit: int = 300) -> tuple[str, bool]:
+    """The first ``limit`` characters, cut at a word boundary, and whether anything was cut."""
+    if len(text) <= limit:
+        return text, False
+    return text[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…", True
 
 
 def with_freshness(status: dict, *, stale_after_hours: float = 48,

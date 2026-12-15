@@ -206,6 +206,15 @@ def test_lookups_are_batched_by_one_hundred_ids(tmp_path, source):
     assert len(_stored_ids(tmp_path)) == 150
 
 
+def test_the_store_is_written_in_small_row_groups(tmp_path, source, monkeypatch):
+    import pyarrow.parquet as pq
+
+    monkeypatch.setattr(sync_module, "ROW_GROUP_ROWS", 2)
+    _window_sync(tmp_path, source, LookupClient([work(n, f"Neural translation with attention study {n}")
+                                                 for n in range(2, 7)]))
+    assert pq.ParquetFile(status_of(tmp_path / "app")["application_works"]).metadata.num_row_groups == 3
+
+
 def test_interruption_resume_and_changed_membership_fails(tmp_path, source):
     a = work(2, "Neural translation research in visual systems")
     b = work(3, "Neural language research across data sources")

@@ -9,7 +9,8 @@ import pytest
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.web.paper_discovery import (PaperDiscovery, _vocabulary_rows, build_index, prepare_papers,
                                                     verify_index)
-from ai_research_trends.web.service import suggestion_message
+from ai_research_trends.web import service
+from ai_research_trends.web.service import abstract_snippet, discovery_abstracts, read_abstracts, suggestion_message
 
 
 def _works() -> pd.DataFrame:
@@ -210,3 +211,45 @@ def test_top_k_keeps_score_then_work_id_order_through_ties(tmp_path, monkeypatch
     for k in (1, 2, 3):
         assert [item["work_id"].rsplit("/", 1)[1] for item in
                 discovery.search(titles["W10"], abstract, top_k=k)["items"]] == ranked[:k]
+
+
+def _abstract_file(path: Path, rows: dict) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([{"work_id": f"https://openalex.org/{key}", "abstract": value} for key, value in sorted(rows.items())]
+                 ).to_parquet(path, index=False, row_group_size=2)
+    return path
+
+
+def test_abstracts_are_read_by_work_id_from_the_first_file_that_has_them(tmp_path):
+    first = _abstract_file(tmp_path / "a.parquet", {"W1": "  An abstract\nwith   spaces. ", "W2": None,
+                                                     "W3": "", "W5": "Five"})
+    second = _abstract_file(tmp_path / "b.parquet", {"W2": "Second file", "W4": "Four", "W5": "Not used"})
+    ids = [f"https://openalex.org/W{n}" for n in (1, 2, 3, 4, 5, 9)]
+    assert read_abstracts(ids, [first, second]) == {
+        "https://openalex.org/W1": "An abstract with spaces.", "https://openalex.org/W2": "Second file",
+        "https://openalex.org/W4": "Four", "https://openalex.org/W5": "Five"}
+    assert read_abstracts(ids, []) == {}
+
+
+def test_only_files_with_the_checksum_the_index_recorded_are_read(tmp_path, monkeypatch):
+    original = _abstract_file(tmp_path / "original.parquet", {"W1": "Original sample abstract"})
+    synced = _abstract_file(tmp_path / "synced.parquet", {"W2": "Synced abstract"})
+    monkeypatch.setattr("ai_research_trends.web.paper_discovery.DEFAULT_WORKS", original)
+    monkeypatch.setattr(service, "sync_status", lambda: {"application_works": str(synced),
+                                                          "application_sha256": file_sha256(synced)})
+    ids = ["https://openalex.org/W1", "https://openalex.org/W2"]
+    both = {"source_works_sha256": file_sha256(original), "application_works_sha256": file_sha256(synced)}
+    assert discovery_abstracts(ids, both) == {"https://openalex.org/W1": "Original sample abstract",
+                                              "https://openalex.org/W2": "Synced abstract"}
+    # An index built from other files gets no text from these.
+    assert discovery_abstracts(ids, {**both, "source_works_sha256": "0" * 64}) == {
+        "https://openalex.org/W2": "Synced abstract"}
+    assert discovery_abstracts(ids, {"source_works_sha256": file_sha256(original)}) == {
+        "https://openalex.org/W1": "Original sample abstract"}
+
+
+def test_abstract_snippet_cuts_at_a_word_boundary():
+    assert abstract_snippet("Short abstract.") == ("Short abstract.", False)
+    text = "word " * 100
+    snippet, cut = abstract_snippet(text.strip(), limit=22)
+    assert cut and snippet == "word word word word…"
