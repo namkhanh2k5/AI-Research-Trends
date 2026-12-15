@@ -6,7 +6,7 @@ Methodology/Model Evaluation. Start it with `streamlit run dashboard/app.py --se
 127.0.0.1`. It is a research prototype, not a public hosted service.
 Each page has its own address, for example `/landscape`, `/topics`,
 `/papers`, `/classify`, `/reading_list` or `/methodology`. `.streamlit/config.toml` sets the
-accent colour for both light and dark mode, heading sizes, corner radius and
+always-light theme (for projectors), accent colour, heading sizes, corner radius and
 chart colours, and hides developer-only toolbar controls; restart the server
 after changing it. Pages keep one short "Source: …" line per section; caveats
 and checksums sit in its tooltip.

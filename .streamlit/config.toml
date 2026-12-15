@@ -2,24 +2,19 @@
 # repository root. Address and port stay on the command line (see deploy/systemd/).
 
 [client]
-# Viewer mode hides developer-only controls such as "Deploy"; Settings (light/dark) stays.
+# Viewer mode hides developer-only controls such as "Deploy".
 toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false
 
-# Sizes, corners and chart colours apply to both modes. Each mode keeps Streamlit's
-# own palette apart from the accent colour, so the system light/dark preference
-# still applies. The font is Streamlit's bundled one: no request to a font service.
+# Always light, whatever the visitor's system setting: dark pages wash out on a
+# projector. The font is Streamlit's bundled one: no request to a font service.
 [theme]
+base = "light"
+primaryColor = "#2563eb"
 headingFontSizes = ["2.25rem", "1.5rem", "1.2rem", "1.05rem"]
 headingFontWeights = [700, 650, 600, 600]
 baseRadius = "0.6rem"
 metricValueFontSize = "1.85rem"
 chartCategoricalColors = ["#2563eb", "#f59e0b", "#10b981", "#8b5cf6", "#ef4444", "#0ea5e9", "#64748b"]
-
-[theme.light]
-primaryColor = "#2563eb"
-
-[theme.dark]
-primaryColor = "#3b82f6"
