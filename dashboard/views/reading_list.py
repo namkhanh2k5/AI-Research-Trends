@@ -11,7 +11,7 @@ def drop(work_id: str) -> None:
 
 
 papers = reading_list()
-header("Reading List", "The papers you saved in Paper Explorer.")
+header("Reading List", "The papers you saved in Paper Explorer or from similar-paper results in Classify My Research.")
 if not papers:
     st.info("Nothing saved yet. Choose a topic, open its papers, and press Save next to the ones you want to read.")
     st.page_link("views/topics.py", label="Choose a topic", icon=":material/category:")

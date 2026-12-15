@@ -96,6 +96,28 @@ def test_real_confirmation_stale_state_and_navigation(browser):
     page.close()
 
 
+def test_classify_fields_read_as_unused_and_similar_papers_can_be_saved(browser):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(URL)
+    navigate(page, "Classify My Research")
+    for name, unused in (("Choose a topic yourself (optional, independent of model status)", "No selection"),
+                         ("Work type", "All types"), ("Primary OpenAlex topic filter", "All topics")):
+        field = page.get_by_role("combobox", name=name, exact=True)
+        shown = field.input_value() or field.get_attribute("placeholder") or field.inner_text()
+        assert shown == unused, (name, shown)
+    page.get_by_label("Research title").fill(TITLE)
+    page.get_by_label("Abstract").fill(ABSTRACT)
+    page.get_by_role("button", name="Find similar papers").click()
+    playwright.expect(page.get_by_text("Reading list (0)", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Save", exact=True).first.click()
+    playwright.expect(page.get_by_text("Reading list (1)", exact=True)).to_be_visible()
+    playwright.expect(page.get_by_role("button", name="Remove", exact=True)).to_have_count(1)
+    page.get_by_text("Reading list (1)", exact=True).click()
+    playwright.expect(page.get_by_role("heading", name="Reading List", exact=True)).to_be_visible()
+    playwright.expect(page.get_by_text("1 paper saved", exact=True)).to_be_visible()
+    page.close()
+
+
 def test_thesis_topic_to_reading_list(browser):
     """The main use: example topic on Home, its papers, three saved papers, CSV."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)

@@ -145,7 +145,7 @@ def confirmation_step(data, topics: dict[str, str]) -> None:
     remember("manual_topic_choice", None, [None, *topics])
     choice = pick.selectbox("Choose a topic yourself (optional, independent of model status)",
                             [None, *topics], format_func=lambda x: "No selection" if x is None else topics[x],
-                            key="manual_topic_choice", on_change=clear_confirmed_topic)
+                            key="manual_topic_choice", on_change=clear_confirmed_topic, placeholder="No selection")
     if confirm.button("Confirm my topic choice", disabled=choice is None, width="stretch"):
         st.session_state["confirmed_topic"] = choice
     if st.session_state.get("confirmed_topic"):
@@ -205,10 +205,11 @@ def discovery_filters(topics: dict[str, str], status: dict | None) -> Filters:
     years = middle.slider("Publication years", FIRST_YEAR, latest_year, key="discovery_years")
     remember("discovery_work_type", None, WORK_TYPES)
     work_type = right.selectbox("Work type", WORK_TYPES, format_func=lambda x: x.capitalize() if x else "All types",
-                                key="discovery_work_type")
+                                key="discovery_work_type", placeholder="All types")
     remember("discovery_topic", None, [None, *topics])
     topic = st.selectbox("Primary OpenAlex topic filter", [None, *topics],
-                         format_func=lambda x: "All topics" if x is None else topics[x], key="discovery_topic")
+                         format_func=lambda x: "All topics" if x is None else topics[x], key="discovery_topic",
+                         placeholder="All topics")
     remember("discovery_include_title_only", False)
     include_title_only = st.checkbox("Include title-only papers (scores are less comparable)",
                                      key="discovery_include_title_only")
