@@ -9,6 +9,7 @@ artifacts and formats them for display.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +37,8 @@ STYLE = """<style>
 [class*="st-key-paper_row_"] [data-testid="stColumn"] [data-testid="stVerticalBlock"] {gap: .1rem}
 [class*="st-key-paper_row_"] a {color: inherit; text-decoration: none}
 [class*="st-key-paper_row_"] a:hover {text-decoration: underline}
+/* Keyboard focus on a page link: Streamlit shows only a faint grey, which a projector loses */
+[data-testid="stSidebarNavLink"]:focus-visible {outline: 2px solid #2563eb; outline-offset: 1px}
 @media (max-width: 640px) {
   .block-container h1 {font-size: 2rem}
   [data-testid="stMetricValue"] {font-size: 1.75rem}
@@ -101,13 +104,30 @@ def forget(*keys: str) -> None:
 
 
 def reading_list() -> ReadingList:
-    """The visitor's saved papers; they last as long as the browser session."""
-    return st.session_state.setdefault("reading_list", {})
+    """The saved papers, read from their file on every run, so a reload, another tab or a restart sees them."""
+    papers = saved.load(saved.storage_path())
+    st.session_state["reading_list"] = papers
+    return papers
+
+
+def change_reading_list(change: Callable[[ReadingList], object]) -> None:
+    """Apply one change to the list as stored now, then write it back."""
+    path = saved.storage_path()
+    papers = saved.load(path)
+    change(papers)
+    saved.store(path, papers)
+    st.session_state["reading_list"] = papers
 
 
 def toggle_saved(paper: dict) -> None:
-    if not saved.save(reading_list(), paper):
-        saved.remove(reading_list(), paper["work_id"])
+    def flip(papers: ReadingList) -> None:
+        if not saved.save(papers, paper):
+            saved.remove(papers, paper["work_id"])
+    change_reading_list(flip)
+
+
+def unsave(work_id: str) -> None:
+    change_reading_list(lambda papers: saved.remove(papers, work_id))
 
 
 def save_button(container, paper: dict, *, key_prefix: str) -> None:

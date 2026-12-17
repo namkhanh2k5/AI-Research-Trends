@@ -113,3 +113,9 @@ def skip_unless_lfs_downloaded(*patterns: str | os.PathLike[str]) -> None:
 def require_lfs() -> Callable[..., None]:
     """Callable that skips the test unless the given Git LFS files are downloaded."""
     return skip_unless_lfs_downloaded
+
+
+@pytest.fixture(autouse=True)
+def _private_reading_list(tmp_path, monkeypatch):
+    """Every test saves papers to its own file, never to the user's reading list."""
+    monkeypatch.setenv("AI_TRENDS_READING_LIST", str(tmp_path / "reading_list.json"))

@@ -1,12 +1,16 @@
-"""Opt-in real-browser E2E against verified local artifacts and a running Streamlit server.
+"""Opt-in real-browser E2E against verified local artifacts and a real Streamlit server.
 
 Run: AI_TRENDS_RUN_BROWSER_TESTS=1 pytest -q tests/browser/test_live_app.py
-This suite never reads the 2025 test table or sends an OpenAlex request. CI runs it
-against an app without synced works, so no test may depend on a sync snapshot.
+The suite starts its own server on a free port, with the reading list in a
+temporary file that is emptied before each test, so it never touches the list
+of an app you are using. It never reads the 2025 test table or sends an
+OpenAlex request. CI runs it without synced works, so no test may depend on a
+sync snapshot.
 """
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import os
 import re
@@ -16,6 +20,7 @@ import sys
 import time
 import urllib.request
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,7 +28,7 @@ from ai_research_trends.web.service import artifact_paths
 
 playwright = pytest.importorskip("playwright.sync_api")
 
-URL = os.environ.get("AI_TRENDS_BROWSER_URL", "http://127.0.0.1:8501")
+ROOT = Path(__file__).resolve().parents[2]
 # The first search in a fresh server verifies the whole index, which takes far longer than the
 # default 5 seconds once it includes a year of synced works.
 playwright.expect.set_options(timeout=60_000)
@@ -33,6 +38,7 @@ ABSTRACT = (
     "segmentation and evaluates visual explanations of lesion boundaries. It is not a sampled "
     "OpenAlex paper or a real reviewer submission."
 )
+PAGES = ("", "landscape", "topics", "papers", "classify", "reading_list", "methodology")
 
 
 @pytest.fixture(scope="module")
@@ -51,14 +57,65 @@ def browser():
         browser.close()
 
 
+@contextlib.contextmanager
+def serve(log: Path, **settings: str):
+    """This checkout's app on a free local port, with extra environment settings; yields its address."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    env = {**os.environ, "STREAMLIT_BROWSER_GATHER_USAGE_STATS": "false", **settings}
+    with log.open("w") as output:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "streamlit", "run", "dashboard/app.py", "--server.headless", "true",
+             "--server.address", "127.0.0.1", "--server.port", str(port)],
+            cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT,
+        )
+        try:
+            health = f"http://127.0.0.1:{port}/_stcore/health"
+            for _ in range(120):
+                if proc.poll() is not None:
+                    pytest.fail(f"Streamlit exited before its health check:\n{log.read_text()[-2000:]}")
+                try:
+                    if urllib.request.urlopen(health, timeout=1).status == 200:
+                        break
+                except (OSError, TimeoutError):
+                    time.sleep(.25)
+            else:
+                pytest.fail(f"Streamlit did not become healthy:\n{log.read_text()[-2000:]}")
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def app(browser, tmp_path_factory):
+    """One server for the module, its reading list in a temporary file."""
+    folder = tmp_path_factory.mktemp("app")
+    reading_list = folder / "reading_list.json"
+    with serve(folder / "streamlit.log", AI_TRENDS_READING_LIST=str(reading_list)) as url:
+        yield SimpleNamespace(url=url, reading_list=reading_list)
+
+
+@pytest.fixture
+def url(app):
+    """The app's address; every test starts with an empty reading list, as on a first visit."""
+    app.reading_list.unlink(missing_ok=True)
+    return app.url
+
+
 def navigate(page, label: str) -> None:
     page.get_by_text(label, exact=True).first.click()
     playwright.expect(page.get_by_role("heading", name=label, exact=True)).to_be_visible()
 
 
-def test_real_confirmation_stale_state_and_navigation(browser):
+def test_real_confirmation_stale_state_and_navigation(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.goto(URL)
+    page.goto(url)
     navigate(page, "Classify My Research")
     page.get_by_label("Research title").fill(TITLE)
     page.get_by_label("Abstract").fill(ABSTRACT)
@@ -97,9 +154,9 @@ def test_real_confirmation_stale_state_and_navigation(browser):
     page.close()
 
 
-def test_classify_fields_read_as_unused_and_similar_papers_can_be_saved(browser):
+def test_classify_fields_read_as_unused_and_similar_papers_can_be_saved(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.goto(URL)
+    page.goto(url)
     navigate(page, "Classify My Research")
     for name, unused in (("Or choose a topic yourself", "No selection"),
                          ("Work type", "All types"), ("Topic", "All topics")):
@@ -120,10 +177,10 @@ def test_classify_fields_read_as_unused_and_similar_papers_can_be_saved(browser)
     page.close()
 
 
-def test_thesis_topic_to_reading_list(browser):
+def test_thesis_topic_to_reading_list(browser, url):
     """The main use: example topic on Home, its papers, three saved papers, CSV."""
     page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
-    page.goto(URL)
+    page.goto(url)
     page.get_by_role("button", name="Open the example: Medical Image Segmentation").click()
     playwright.expect(page.get_by_role("heading", name="Medical Image Segmentation Techniques")).to_be_visible()
     page.get_by_role("button", name="Find papers on this topic").click()
@@ -160,13 +217,17 @@ def test_thesis_topic_to_reading_list(browser):
     playwright.expect(page.get_by_text("29 matching sampled works", exact=False)).to_be_visible()
     page.get_by_role("button", name="Clear filters").click()
     playwright.expect(page.get_by_text("12,000 matching sampled works", exact=False)).to_be_visible()
+    # A reload starts a new session: the filters are gone, the saved papers are not (they are in a file).
+    page.reload()
+    navigate(page, "Reading List")
+    playwright.expect(page.get_by_text("2 papers saved", exact=True)).to_be_visible()
     assert not page.locator('[data-testid="stException"]').count()
     page.close()
 
 
-def test_research_pages_paper_empty_and_real_download(browser):
+def test_research_pages_paper_empty_and_real_download(browser, url):
     page = browser.new_page(viewport={"width": 1280, "height": 800}, accept_downloads=True)
-    page.goto(URL)
+    page.goto(url)
     navigate(page, "Research Landscape")
     for tab in ("RQ5 · References", "RQ6 · Topic labels"):
         page.get_by_role("tab", name=tab).click()
@@ -186,9 +247,9 @@ def test_research_pages_paper_empty_and_real_download(browser):
     page.close()
 
 
-def test_no_confident_match_on_desktop(browser):
+def test_no_confident_match_on_desktop(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.goto(URL)
+    page.goto(url)
     navigate(page, "Classify My Research")
     page.get_by_label("Research title").fill("A quantum archaeological anthropology study")
     page.get_by_label("Abstract").fill(
@@ -204,32 +265,10 @@ def test_no_confident_match_on_desktop(browser):
 
 def test_missing_model_reports_error_but_manual_topic_browsing_works(browser, tmp_path):
     """Run a second real Streamlit process with a deliberately absent model path."""
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    env = os.environ.copy()
-    env["AI_TRENDS_MODEL"] = str(tmp_path / "deliberately_absent_model")
-    env["STREAMLIT_BROWSER_GATHER_USAGE_STATS"] = "false"
-    root = Path(__file__).resolve().parents[2]
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "streamlit", "run", "dashboard/app.py", "--server.headless", "true",
-         "--server.address", "127.0.0.1", "--server.port", str(port)],
-        cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    try:
-        health = f"http://127.0.0.1:{port}/_stcore/health"
-        for _ in range(60):
-            if proc.poll() is not None:
-                pytest.fail("Missing-model Streamlit process exited before health check")
-            try:
-                if urllib.request.urlopen(health, timeout=1).status == 200:
-                    break
-            except (OSError, TimeoutError):
-                time.sleep(.25)
-        else:
-            pytest.fail("Missing-model Streamlit process did not become healthy")
+    with serve(tmp_path / "streamlit.log", AI_TRENDS_MODEL=str(tmp_path / "deliberately_absent_model"),
+               AI_TRENDS_READING_LIST=str(tmp_path / "reading_list.json")) as address:
         page = browser.new_page()
-        page.goto(f"http://127.0.0.1:{port}")
+        page.goto(address)
         navigate(page, "Classify My Research")
         page.get_by_label("Research title").fill(TITLE)
         page.get_by_label("Abstract").fill(ABSTRACT)
@@ -239,18 +278,11 @@ def test_missing_model_reports_error_but_manual_topic_browsing_works(browser, tm
         playwright.expect(page.get_by_text("Sampled papers (main topic)", exact=False)).to_be_visible()
         assert not page.locator('[data-testid="stException"]').count()
         page.close()
-    finally:
-        proc.terminate()
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=10)
 
 
-def test_text_discovery_without_classifier_and_stale_result_reset(browser):
+def test_text_discovery_without_classifier_and_stale_result_reset(browser, url):
     page = browser.new_page(viewport={"width": 1440, "height": 900})
-    page.goto(URL)
+    page.goto(url)
     navigate(page, "Classify My Research")
     page.get_by_label("Research title").fill("Neural machine translation across multilingual languages")
     page.get_by_label("Abstract").fill(ABSTRACT)
@@ -266,9 +298,106 @@ def test_text_discovery_without_classifier_and_stale_result_reset(browser):
 
 
 @pytest.mark.parametrize("width,height", [(1440, 900), (1280, 800)])
-def test_desktop_viewports_have_no_document_overflow(browser, width, height):
+def test_desktop_viewports_have_no_document_overflow(browser, url, width, height):
     page = browser.new_page(viewport={"width": width, "height": height})
-    page.goto(URL)
+    page.goto(url)
     playwright.expect(page.get_by_text("Explore AI & Computer Vision Research")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= width
+    page.close()
+
+
+# A phone's user agent too: Streamlit closes the page list after a choice only on a mobile one.
+PHONE = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "device_scale_factor": 2,
+         "user_agent": "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) "
+                       "Chrome/120.0.0.0 Mobile Safari/537.36"}
+# Content past the right edge is fine only inside its own sideways scroller (the RQ tab bar, a table).
+# A slider's native range input is invisible and sits past the slider's end by design.
+CUT_OFF = """() => {
+  const width = document.documentElement.clientWidth;
+  const scrolls = el => {
+    for (let a = el.parentElement; a; a = a.parentElement) {
+      const style = getComputedStyle(a);
+      if (['auto', 'scroll'].includes(style.overflowX) && a.scrollWidth > a.clientWidth) return true;
+    }
+    return false;
+  };
+  return [...document.querySelectorAll('[data-testid="stMain"] *')]
+    .filter(el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > width + 1)
+    .filter(el => !(el.tagName === 'INPUT' && el.type === 'range') && !scrolls(el))
+    .map(el => el.tagName + ' ' + (el.innerText || el.getAttribute('aria-label') || '').slice(0, 40));
+}"""
+
+
+def test_phone_screen_fits_and_the_reading_list_survives_a_reload(browser, url):
+    context = browser.new_context(**PHONE)
+    page = context.new_page()
+    for path in PAGES:
+        page.goto(f"{url}/{path}")
+        playwright.expect(page.locator('[data-testid="stMain"] h1').first).to_be_visible()
+        page.wait_for_timeout(1500)  # charts and images finish their layout after the heading
+        assert page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"), path
+        assert page.evaluate(CUT_OFF) == [], path
+    # On a phone the page list starts closed; its button opens it.
+    page.goto(url)
+    playwright.expect(page.get_by_text("Explore AI & Computer Vision Research")).to_be_visible()
+    playwright.expect(page.locator('[data-testid="stSidebar"]')).not_to_be_in_viewport()
+    page.locator('[data-testid="stExpandSidebarButton"]').tap()
+    navigate(page, "Paper Explorer")
+    playwright.expect(page.get_by_text("12,000 matching sampled works", exact=False)).to_be_visible()
+    playwright.expect(page.locator('[data-testid="stSidebar"]')).to_have_attribute("data-collapsed", "true")
+    page.get_by_role("button", name="Save", exact=True).first.tap()
+    playwright.expect(page.get_by_text("Reading list (1)", exact=True)).to_be_visible()
+    page.reload()
+    playwright.expect(page.get_by_text("Reading list (1)", exact=True)).to_be_visible()
+    assert not page.locator('[data-testid="stException"]').count()
+    context.close()
+
+
+# A focused element must show it: an outline or a ring, or a blue border around a text or number field.
+FOCUS_SHOWN = """el => {
+  const style = getComputedStyle(el);
+  const field = el.closest('[data-testid$="RootElement"], [data-testid="stNumberInputContainer"]');
+  return style.outlineStyle !== 'none' || style.boxShadow !== 'none'
+      || (field !== null && getComputedStyle(field).borderColor === 'rgb(37, 99, 235)');
+}"""
+
+
+def tab_to(page, matches: str, limit: int = 80):
+    """Press Tab until the focused element passes ``matches`` (a JavaScript test of the element)."""
+    page.wait_for_timeout(1000)  # the Tab order settles once the page has finished drawing
+    for _ in range(limit):
+        page.keyboard.press("Tab")
+        focused = page.evaluate_handle("document.activeElement")
+        if focused.evaluate(matches):
+            page.wait_for_timeout(400)  # a field's border fades to blue over 0.2 s
+            assert focused.evaluate(FOCUS_SHOWN), focused.evaluate("el => el.outerHTML.slice(0, 300)")
+            return
+    pytest.fail(f"Tab never reached the element: {matches}")
+
+
+def test_keyboard_alone_reaches_pages_fields_and_buttons(browser, url):
+    page = browser.new_page(viewport={"width": 1280, "height": 800})
+    page.goto(url)
+    playwright.expect(page.get_by_text("Explore AI & Computer Vision Research")).to_be_visible()
+    tab_to(page, "el => el.closest('[data-testid=\"stSidebarNav\"]') && el.innerText.includes('Paper Explorer')")
+    page.keyboard.press("Enter")
+    playwright.expect(page.get_by_text("12,000 matching sampled works", exact=False)).to_be_visible()
+    tab_to(page, "el => el.getAttribute('aria-label') === 'Title keyword'")
+    page.keyboard.type("MRI")
+    page.keyboard.press("Enter")
+    playwright.expect(page.get_by_text("12,000 matching", exact=False)).to_have_count(0)
+    tab_to(page, "el => el.tagName === 'BUTTON' && el.innerText.trim().endsWith('Save')")
+    page.keyboard.press("Enter")
+    playwright.expect(page.get_by_text("Reading list (1)", exact=True)).to_be_visible()
+
+    page.goto(f"{url}/classify")
+    playwright.expect(page.get_by_role("heading", name="Classify My Research", exact=True)).to_be_visible()
+    tab_to(page, "el => el.getAttribute('aria-label') === 'Research title'")
+    page.keyboard.type(TITLE)
+    tab_to(page, "el => el.getAttribute('aria-label') === 'Abstract'")
+    page.keyboard.type(ABSTRACT)
+    tab_to(page, "el => el.tagName === 'BUTTON' && el.innerText.trim() === 'Suggest topics'")
+    page.keyboard.press("Enter")
+    playwright.expect(page.get_by_text("Model status:", exact=False)).to_be_visible()
+    assert not page.locator('[data-testid="stException"]').count()
     page.close()

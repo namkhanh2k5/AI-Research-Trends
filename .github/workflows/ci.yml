@@ -61,7 +61,7 @@ jobs:
   browser:
     # Installs only what the README asks a visitor to install, starts the app on the
     # published artifacts and uses it in Chrome: navigation, draft entry, topic
-    # confirmation, reading list and downloads.
+    # confirmation, reading list and downloads, on a phone screen and by keyboard.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -93,17 +93,8 @@ jobs:
           openalex-paper-discovery verify
       - name: Known drafts keep their topic suggestions
         run: python -m pytest -q -ra tests/integration/test_fixed_predictions.py
-      - name: Start the app
-        run: |
-          nohup streamlit run dashboard/app.py --server.address 127.0.0.1 --server.port 8501 \
-            --server.headless true --browser.gatherUsageStats false > streamlit.log 2>&1 &
-          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors \
-            http://127.0.0.1:8501/_stcore/health
-      - name: Use the app in Chrome
+      - name: Use the app in Chrome (the tests start their own server)
         env:
           AI_TRENDS_RUN_BROWSER_TESTS: "1"
           AI_TRENDS_CHROME: /usr/bin/google-chrome
         run: python -m pytest -q -ra tests/browser
-      - name: App log
-        if: failure()
-        run: cat streamlit.log

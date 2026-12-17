@@ -1,20 +1,26 @@
 """A reading list: papers a visitor keeps while browsing, and their CSV export.
 
 The list is a plain ``{Work ID: paper}`` dictionary in the order papers were
-saved. The dashboard keeps it in the browser session only; nothing is written to
-disk or sent anywhere. A work is stored once, whichever source it came from.
+saved. A work is stored once, whichever source it came from. The dashboard keeps
+it in one local JSON file, so it survives a reload, a second tab and a restart.
+The app serves one person on their own machine (it listens on 127.0.0.1), so
+there is one list per installation; nothing is sent anywhere.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import json
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 from ai_research_trends.web.service import doi_url
 
 ReadingList = dict[str, dict[str, Any]]
+DEFAULT_PATH = Path(__file__).resolve().parents[3] / "data/application/reading_list.json"
 CSV_COLUMNS = ("title", "year", "link")
 _WORK_ID = re.compile(r"(?:https?://(?:api\.)?openalex\.org/(?:works/)?)?([Ww][1-9][0-9]*)/?\Z")
 
@@ -45,6 +51,42 @@ def save(papers: ReadingList, paper: dict[str, Any]) -> bool:
 
 def remove(papers: ReadingList, work_id: str) -> bool:
     return papers.pop(work_key(work_id), None) is not None
+
+
+def storage_path() -> Path:
+    """``AI_TRENDS_READING_LIST`` when set (tests use a temporary file), else the Git-ignored default."""
+    return Path(os.environ.get("AI_TRENDS_READING_LIST") or DEFAULT_PATH)
+
+
+def load(path: Path) -> ReadingList:
+    """The stored list; no file is an empty list.
+
+    An entry without a valid Work ID is skipped. A file that is not valid JSON is
+    moved aside to ``*.unreadable.json`` rather than overwritten by the next save.
+    """
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError:
+        path.replace(path.with_name(f"{path.stem}.unreadable.json"))
+        return {}
+    papers: ReadingList = {}
+    for paper in stored.get("papers", []) if isinstance(stored, dict) else []:
+        try:
+            save(papers, paper)
+        except (KeyError, TypeError, ValueError):
+            continue
+    return papers
+
+
+def store(path: Path, papers: ReadingList) -> None:
+    """Write the whole list at once: a crash leaves the previous file, never half of one."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.partial")
+    partial.write_text(json.dumps({"schema_version": 1, "papers": list(papers.values())}, ensure_ascii=False,
+                                  indent=1) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def paper_link(paper: dict[str, Any]) -> str:

@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 from pathlib import Path
 
 import pytest
@@ -131,3 +132,45 @@ def test_csv_has_title_year_and_a_working_link():
     assert saved.remove(papers, "W2") and not saved.remove(papers, "W2")
     with pytest.raises(ValueError, match="Work ID"):
         saved.save(papers, {"work_id": "https://example.org/W1", "title": "x"})
+
+
+def test_saved_papers_survive_a_reload_and_a_restart(app):
+    """A new AppTest is a new browser session, as after a reload, a second tab or a server restart."""
+    from streamlit.testing.v1 import AppTest
+
+    ok(app.switch_page(PAPERS).run())
+    app.selectbox(key="paper_topic").set_value(SEGMENTATION).run()
+    click(app, "Save")
+    click(app, "Save")
+    papers = dict(app.session_state["reading_list"])
+    assert saved.load(saved.storage_path()) == papers
+
+    reloaded = ok(AppTest.from_file(str(APP), default_timeout=60).run())
+    ok(reloaded.switch_page(READING).run())
+    assert dict(reloaded.session_state["reading_list"]) == papers
+    assert any("2 papers saved" in text.value for text in reloaded.markdown)
+    click(reloaded, "Remove")
+    # The first session sees the removal on its next run instead of writing its old copy back.
+    ok(app.switch_page(READING).run())
+    assert list(app.session_state["reading_list"]) == list(papers)[1:]
+
+
+def test_stored_list_keeps_order_skips_bad_entries_and_never_overwrites_an_unreadable_file(tmp_path):
+    path = tmp_path / "data" / "reading_list.json"
+    assert saved.load(path) == {}
+    papers: saved.ReadingList = {}
+    for work_id, title in (("W3", "Third saved first"), ("W1", "Phân đoạn u não")):
+        saved.save(papers, {"work_id": work_id, "title": title, "publication_year": 2024, "doi": None})
+    saved.store(path, papers)
+    assert saved.load(path) == papers and list(saved.load(path)) == list(papers)
+    assert not path.with_name("reading_list.json.partial").exists()
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    stored["papers"] += [{"title": "no ID"}, {"work_id": "not a work"}, "text"]
+    path.write_text(json.dumps(stored), encoding="utf-8")
+    assert saved.load(path) == papers
+
+    path.write_text("{not json", encoding="utf-8")
+    assert saved.load(path) == {}
+    assert (tmp_path / "data" / "reading_list.unreadable.json").read_text(encoding="utf-8") == "{not json"
+    assert not path.exists()

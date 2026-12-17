@@ -125,14 +125,17 @@ appropriate fonts. Inspect rendered pages, not just the source files. A
 localhost health check can use `curl --fail
 http://127.0.0.1:8501/_stcore/health` after starting Streamlit; health alone
 does not establish page-level or responsive UI correctness. The browser tests do
-that for the main flows. They need Google Chrome and a running app:
+that for the main flows, on a desktop and a phone screen and with the keyboard
+alone. They need Google Chrome and start their own app on a free port, with the
+reading list in a temporary file, so they never change the list of an app you
+are using:
 
 ```bash
 python -m pip install -c constraints.txt -e ".[web,browser]" "pytest>=8,<9"
 AI_TRENDS_RUN_BROWSER_TESTS=1 python -m pytest -q tests/browser
 ```
 
-CI runs them on every push, against an app started from the published artifacts.
+CI runs them on every push, on the published artifacts.
 
 `.env` is only for authorized new OpenAlex requests. Never print or commit API
 keys. The [retention policy](history/repository_cleanup.md) explains which old runs

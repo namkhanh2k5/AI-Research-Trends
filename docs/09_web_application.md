@@ -44,8 +44,11 @@ brain tumours in MRI scans, for example:
    it and add to the same list. The list,
    the filters and the page number stay while you visit other pages. *Reading
    List* shows the saved papers and downloads them as CSV with title, year and
-   a DOI link, or the OpenAlex page when there is no DOI. Closing or reloading
-   the tab empties the list.
+   a DOI link, or the OpenAlex page when there is no DOI. The list is kept in
+   `data/application/reading_list.json` (Git-ignored; `AI_TRENDS_READING_LIST`
+   changes the path), so it stays after a reload, in a second tab and after a
+   restart. The app listens on 127.0.0.1 for one person, so there is one list
+   per installation. The filters and page number last for the browser session.
 
 Paper Explorer always has the 2020–2025 sample. Its second source, works synced
 from 2026 onward, appears only when the local sync store passes verification

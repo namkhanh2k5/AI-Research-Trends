@@ -23,8 +23,8 @@ Say you have just chosen a thesis on **segmenting brain tumours in MRI scans**:
    with that topic already selected: 466 papers of the sample. Adding the
    keyword `MRI` leaves 29. You can change or clear every filter there.
 3. **Save what you want to read.** Save three papers, open *Reading List* and
-   download it as CSV (title, year, DOI or OpenAlex link). The list lasts for
-   the browser session.
+   download it as CSV (title, year, DOI or OpenAlex link). The list is kept in
+   a local file, so it stays after a reload or a restart.
 
 If you already have a draft, *Classify My Research* suggests topics from its
 title and abstract, and you confirm one yourself. It also finds papers with

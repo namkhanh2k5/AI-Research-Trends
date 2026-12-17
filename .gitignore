@@ -32,3 +32,4 @@ data/interim/
 data/application/openalex_sync/
 data/application/model_refresh/
 data/application/ytd_counts/
+data/application/reading_list*.json
