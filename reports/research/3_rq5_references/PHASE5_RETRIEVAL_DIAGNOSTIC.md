@@ -1,6 +1,6 @@
 # Phase 5 — Bounded literature-retrieval diagnostic
 
-This is a small proxy test, **not** the performance forecast for a full literature recommender. The Git-ignored measurement runs are `data/analysis/phase5_candidate_enrichment_20261028_v2/` and `data/analysis/phase5_retrieval_diagnostic_20261028_v4/`. The latter completed at 2026-10-28 03:22:27 UTC; both manifests contain input/output SHA-256 values. No supervised model was trained.
+This is a small proxy test, **not** the performance forecast for a full literature recommender. The measurement runs, `data/analysis/phase5_candidate_enrichment_20261028_v2/` and `data/analysis/phase5_retrieval_diagnostic_20261028_v4/`, were Git-ignored and are not part of this repository; this report keeps their results. The latter completed at 2026-10-28 03:22:27 UTC; both manifests contain input/output SHA-256 values. No supervised model was trained.
 
 Selection CSV SHA-256: `2c98726d4ef8e65cde5de0bc8f5f6f9f813097033d8fb3dcf3c18fccfcb94989`; extracted metadata CSV SHA-256: `307b0efa1b67c99b6ae4710f61c45968e48b84aee1de2839706aeeb8630de15c`. These hashes identify local evidence, not downloadable data; the raw API bodies and candidate CSVs are intentionally excluded from Git.
 

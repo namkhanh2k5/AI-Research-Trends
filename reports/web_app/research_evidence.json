@@ -30,6 +30,8 @@
     "outside_false_acceptance": 0.21664275466284075,
     "auroc": 0.8918755450530284,
     "end_to_end_correct_placement": 0.2832579185520362,
+    "accuracy_among_accepted_in": 0.9233038348082596,
+    "accepted_correct_precision_all": 0.6387755102040816,
     "threshold": -0.22227267687798036,
     "human_validation": "NOT_PERFORMED",
     "final_2025_test": "EVALUATED_ONCE"
@@ -76,6 +78,10 @@
     "auroc": 0.8780930924004832,
     "end_to_end_correct_placement": 0.27049180327868855,
     "accuracy_among_accepted_in": 0.9485627836611196,
+    "accepted_in_catalogue": 661,
+    "accepted_outside_catalogue": 312,
+    "correct_accepted": 627,
+    "accepted_correct_precision_all": 0.644398766700925,
     "threshold": -0.22227267687798036,
     "label_source": "OpenAlex primary-topic silver labels; not human semantic truth"
   }

@@ -1,3 +1,6 @@
+# Check files out byte-for-byte, also with Windows Git: manifests pin the SHA-256 of
+# text files, and converting their line endings would break every verifier.
+* -text
 *.jsonl filter=lfs diff=lfs merge=lfs -text
 *.parquet filter=lfs diff=lfs merge=lfs -text
 *.joblib filter=lfs diff=lfs merge=lfs -text

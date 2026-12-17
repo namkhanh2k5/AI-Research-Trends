@@ -241,8 +241,10 @@ Giao thức đóng băng ban đầu chỉ cho mở tập 2025 sau khi hai ngư�
 | Chấp nhận nhầm ngoài danh mục (mục tiêu ≤20%) | 21,66% | 20,98% [19,27%; 22,91%] |
 | AUROC trong/ngoài danh mục | 0,8919 | 0,8781 |
 | Chấp nhận và đúng / mọi bài đủ điều kiện | 28,33% | 27,05% |
+| Đúng / mọi gợi ý được chấp nhận | 63,88% | 64,44% |
+| Đúng / gợi ý được chấp nhận cho bài trong danh mục | 92,33% | 94,86% |
 
-Khoảng trong ngoặc là bootstrap 500 lần. Macro-F1 năm 2024 nằm trong khoảng tin cậy của năm 2025. Như vậy không có bằng chứng suy giảm đáng kể sau một năm, và con số phát triển không chỉ là hệ quả của việc chọn mô hình. Mục tiêu open-set vẫn chưa đạt về ước lượng điểm, dù khoảng tin cậy có chứa mức 20%. Khoảng 64% bài 2025 đủ điều kiện nằm ngoài 14 chủ đề. Vì thế tỷ lệ đặt đúng trên toàn bộ chỉ đạt 27%, dù 94,86% gợi ý được chấp nhận trong danh mục là đúng nhãn bạc.
+Khoảng trong ngoặc là bootstrap 500 lần. Macro-F1 năm 2024 nằm trong khoảng tin cậy của năm 2025. Như vậy không có bằng chứng suy giảm đáng kể sau một năm, và con số phát triển không chỉ là hệ quả của việc chọn mô hình. Mục tiêu open-set vẫn chưa đạt về ước lượng điểm, dù khoảng tin cậy có chứa mức 20%. Khoảng 64% bài 2025 đủ điều kiện nằm ngoài 14 chủ đề. Vì thế tỷ lệ đặt đúng trên toàn bộ chỉ đạt 27%. Trong 973 gợi ý được chấp nhận, 627 gợi ý (64,44%) khớp nhãn bạc; 312 gợi ý là bài ngoài danh mục bị nhận nhầm. Nếu chỉ tính 661 bài đã biết thuộc danh mục thì tỷ lệ đúng là 94,86%. Với một bản thảo chưa biết chủ đề, con số nên dùng là khoảng 64%.
 
 Theo từng lớp, Domain Adaptation and Few-Shot Learning giảm mạnh nhất (F1 0,841 → 0,716), còn Speech Recognition and Synthesis tăng nhiều nhất (0,870 → 0,939). Nhiều lớp có dưới 40 bài, nên biến động theo lớp còn nhiễu. Các kết quả này vẫn là mức khớp với nhãn bạc OpenAlex, không phải độ đúng ngữ nghĩa do chuyên gia xác lập. Không được dùng tập 2025 để chỉnh mô hình hay ngưỡng rồi báo cáo lại.
 
@@ -276,7 +278,7 @@ Kiểm toán độc lập đã phát hiện lỗi xác nhận chủ đề vì UI
 
 ## 10. Thảo luận và hạn chế
 
-Thiết kế lấy mẫu qua API không bảo đảm xác suất chọn. Thiếu abstract làm giới hạn cả phân loại từ ngữ và phân tích nhãn; thiếu FWCI ở tất cả preprint làm so sánh chỉ dựa vào subset. DOI/affiliation thiếu, độ tuổi bài, thay đổi OpenAlex và chủ đề chồng lắp khiến kết luận chỉ mang tính mô tả. Mô hình mục tiêu là sự tương hợp với nhãn bạc, không phải tri thức chủ đề do chuyên gia xác lập. Tỷ lệ chấp nhận nhầm ngoài danh mục 21,66% là rủi ro sử dụng quan trọng; ứng dụng phải hiển thị sự dè dặt. Phân tích OA là quan sát, không nhận dạng tác động nhân quả. Website cục bộ có giá trị giáo dục và hỗ trợ khám phá, chưa có chứng cứ sử dụng thực tế rộng rãi hay khả năng vận hành công khai với gói dữ liệu/model Git-ignored.
+Thiết kế lấy mẫu qua API không bảo đảm xác suất chọn. Thiếu abstract làm giới hạn cả phân loại từ ngữ và phân tích nhãn; thiếu FWCI ở tất cả preprint làm so sánh chỉ dựa vào subset. DOI/affiliation thiếu, độ tuổi bài, thay đổi OpenAlex và chủ đề chồng lắp khiến kết luận chỉ mang tính mô tả. Mô hình mục tiêu là sự tương hợp với nhãn bạc, không phải tri thức chủ đề do chuyên gia xác lập. Tỷ lệ chấp nhận nhầm ngoài danh mục 21,66% là rủi ro sử dụng quan trọng; ứng dụng phải hiển thị sự dè dặt. Phân tích OA là quan sát, không nhận dạng tác động nhân quả. Website cục bộ có giá trị giáo dục và hỗ trợ khám phá, chưa có chứng cứ sử dụng thực tế rộng rãi hay khả năng vận hành công khai; dữ liệu và model đã có trên Git LFS nhưng quyền tái phân phối abstract chưa được thẩm định.
 
 Tập 2025 đã được dùng đúng một lần theo văn bản sửa đổi giao thức, sau khi việc chấm người được rút khỏi phạm vi. Bằng chứng rằng mô hình đã đóng băng từ trước đến từ lịch sử git, không từ một kiểm toán độc lập. Mô hình cuối hiện tại là bundle lịch sử 2020–2023; không âm thầm thay bằng mô hình được fit thêm 2024. Registry cục bộ không thể ngăn một clone khác chạy lại, và mọi thay đổi mô hình sau này cần một năm đánh giá mới.
 

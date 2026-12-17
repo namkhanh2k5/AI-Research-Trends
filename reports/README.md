@@ -43,11 +43,12 @@ The [research/](research/README.md) folder is numbered in the order the work was
 
 ## Reading older reports
 
-- Reports written before 2026-11-20 may say that the 2025 test is sealed or
-  that human review is pending. Both are out of date: the 2025 hold-out was
-  evaluated once on 2026-11-20, and human review was withdrawn.
-- Reports written before 2026-11-04 may describe runs or the model as
-  Git-ignored. Since then they are tracked with Git LFS. Only the rebuildable
-  paper-search index and the local sync store remain Git-ignored.
+- Reports in `history/` may say that the 2025 test is sealed, that human
+  review is pending, or that runs and the model are Git-ignored. All three are
+  out of date: the 2025 hold-out was evaluated once on 2026-11-20, human review
+  was withdrawn, and runs and the model are tracked with Git LFS. Only the
+  rebuildable paper-search index, the local sync store and `data/interim/` are
+  Git-ignored. The current reports outside `history/` were corrected on
+  2026-12-17.
 - Paths changed in the December 2026 reorganization; see
   [relocations](../docs/history/relocations.md).

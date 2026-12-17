@@ -25,4 +25,7 @@ python deliverables/generate.py --only slides   # leave the report as submitted
 The report describes the project as submitted: the app then had six pages and no
 reading list. Its PDF and DOCX were rendered at submission time, so their
 reference lists cite the repository paths of that time. The Markdown report
-uses the same reference numbers with the current paths.
+uses the same reference numbers with the current paths. Since 2026-12-17 it also
+has two more rows in Table 4 (how many accepted suggestions were correct, with
+and without papers outside the 14 topics) and no longer calls the data and
+model Git-ignored.

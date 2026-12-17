@@ -21,4 +21,4 @@ The following descriptive composition uses **all eligible 2020–2023 model-read
 
 The expansion has a much larger fraction of in-catalogue labels and more preprints proportionally. No population or inclusion weights are inferred. In the paired same-paper SVM comparison, expansion corrected **36** original-only errors but introduced **19** new errors, as measured in the [aggregate error audit](error_diagnostics.md).
 
-Reproduce locally with `openalex-final-ml --output-dir data/analysis/<new-immutable-run>` after verifying the integrated Phase 2 manifest. Source predictions and model binaries are Git-ignored; aggregate metrics are in the [main report](final_report.md).
+Reproduce locally with `openalex-final-ml --output-dir data/analysis/<new-immutable-run>` after verifying the integrated Phase 2 manifest. Source predictions and model binaries are tracked with Git LFS; aggregate metrics are in the [main report](final_report.md).

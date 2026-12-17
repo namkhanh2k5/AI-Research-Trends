@@ -230,6 +230,10 @@ def test_local_finalization_and_read_only_verifier_detect_corrupt_raw_page(tmp_p
     result=verify(path)
     assert result["valid"] and result["interim_file"]=="rebuilt_from_verified_pages"
     assert not records.exists()
+    assert verify(path,restore_interim=True)["interim_file"]=="restored"
+    assert records.read_bytes()==stored
+    assert verify(path,restore_interim=True)["interim_file"]=="present"
+    records.unlink()
     path.write_text(json.dumps({**manifest,"interim_jsonl_sha256":"0"*64}))
     with pytest.raises(ValueError,match="Interim JSONL checksum"):
         verify(path)

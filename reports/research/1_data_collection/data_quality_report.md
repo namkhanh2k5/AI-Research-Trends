@@ -133,4 +133,4 @@ Reference-list source status: empty=4,471, present=7,529. An absent list is not 
 - `pip check`: no broken requirements.
 - Installed CLI entry points for preprocessing, validation and report generation returned `--help` successfully. The environment's normal editable-install command could not fetch build dependencies because PyPI DNS/network access was unavailable; an offline `--no-build-isolation --no-deps` editable install using the system-provided setuptools succeeded.
 - The inspection notebook executed successfully with `nbconvert` after allowing local Jupyter kernel sockets. No Phase 4 EDA or ML was run.
-- Processed data and rerun outputs remain Git-ignored; only source, tests, notebook and this report belong in Git.
+- Processed data were Git-ignored when this report was written; they are now tracked, Parquet files with Git LFS (see [the data guide](../../../data/README.md)).

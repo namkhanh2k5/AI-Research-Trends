@@ -68,7 +68,7 @@ never used as evidence about the population.
 | **RQ4** Collaboration | Institution and country co-affiliation networks within the sample; missing affiliations are reported, not read as "no collaboration". See the [country network](reports/figures/phase4/rq4_country_network.png). | Same report |
 | **RQ5** Reference network | A citation-based paper recommender was tested and **rejected**: for the median 2023 paper, only about 12% of the works it cited were among the candidates drawn from 2020–2022 reference lists (16.7% pooled over all 2023 citations). | [RQ5 decision](reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md) |
 | **RQ6** Topic labels | OpenAlex topic labels overlap and are noisy, so the classifier only *suggests* one of 14 topics and can answer "no confident match". See [topic support](reports/research/4_rq6_topic_labels/figures/topic_support.png). | [RQ6 report](reports/research/4_rq6_topic_labels/rq6_report.md) |
-| **Classifier** | Macro-F1 0.881 on 2024 development data and 0.870 on a 2025 hold-out evaluated once. Both are measured only on papers whose OpenAlex topic is one of the 14 (681 and 831 papers, about 36–37% of those eligible). It still wrongly accepts about 21% of papers from outside the 14 topics. | [Model report](reports/topic_model/final_report.md) |
+| **Classifier** | Macro-F1 0.881 on 2024 development data and 0.870 on a 2025 hold-out evaluated once. Both are measured only on papers whose OpenAlex topic is one of the 14 (681 and 831 papers, about 36–37% of those eligible). It still wrongly accepts about 21% of papers from outside the 14 topics, so on 2025 papers 64% of its accepted suggestions match OpenAlex's label (95% when the paper belongs to one of the 14). | [Model report](reports/topic_model/final_report.md) |
 
 All classifier scores measure agreement with OpenAlex's machine-assigned
 ("silver") labels, not human judgement. No human review was performed.
@@ -116,8 +116,13 @@ verification. The [src README](src/README.md) and
 
 ## Quick start
 
-Python 3.11+ on Linux. Large files are stored with Git LFS, so download only
-what the web app needs:
+Python 3.11+ on Linux, or on Windows through WSL 2 (Ubuntu). On Windows, open
+the Ubuntu terminal, use the `git` inside it (not Git for Windows) and clone
+into your Linux home folder (`cd ~`), not under `/mnt/c`: the repository uses
+symbolic links, and its checksums need files checked out byte-for-byte. Install
+the tools once with `sudo apt install git git-lfs python3-venv`.
+
+Large files are stored with Git LFS, so download only what the web app needs:
 
 ```bash
 git lfs install
@@ -134,10 +139,13 @@ were tested with. Build the paper-search index once, then start the app:
 ```bash
 openalex-build-web-data verify data/artifacts/web/topic_explorer
 openalex-paper-discovery build
+openalex-check-setup
 streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8501>. The app has seven pages: **Home**, **Research
+`openalex-check-setup` checks the links, the downloaded Git LFS files and the
+search index, and prints the command that fixes each problem. Open
+<http://127.0.0.1:8501> (from WSL 2, a Windows browser opens it too). The app has seven pages: **Home**, **Research
 Landscape** (RQ1–RQ6), **Topic Explorer**, **Paper Explorer**, **Classify My
 Research**, **Reading List** and **Methodology & Model Evaluation**. Browsing
 never calls OpenAlex. Only collecting new data needs a key: copy `.env.example`

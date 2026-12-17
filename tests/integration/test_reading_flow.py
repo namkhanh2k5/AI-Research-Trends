@@ -43,11 +43,14 @@ def test_topic_brief_opens_its_papers_with_a_filter_the_visitor_can_change(app):
     ok(app.switch_page(PAPERS).run())
     app.text_input(key="paper_keyword").set_value("translation").run()  # left over from an earlier search
     app.selectbox(key="paper_year").set_value(2021).run()
+    app.session_state["paper_source"] = "synced"  # left on the synced papers, which match primary topics only
+    ok(app.run())
     ok(app.switch_page(TOPICS).run())
     app.selectbox(key="topic_choice").set_value(SEGMENTATION).run()
     assert any("Medical Image Segmentation" in heading.value for heading in app.subheader)
     click(app, "Find papers on this topic")
     assert app.title[0].value == "Paper Explorer"
+    assert app.session_state["paper_source"] == "sample"
     assert app.selectbox(key="paper_topic").value == SEGMENTATION
     assert app.text_input(key="paper_keyword").value == "" and app.selectbox(key="paper_year").value is None
     brief = load_research().get_topic_brief(SEGMENTATION)

@@ -61,8 +61,10 @@ c.metric("AUROC", f"{open_set['auroc']:.3f}")
 st.write(f"Threshold calibration used {open_set['calibration_n']} works; a separate version-group evaluation used "
          f"{open_set['evaluation_n']} works ({open_set['evaluation_in_catalogue']} in-catalogue, "
          f"{open_set['evaluation_outside_catalogue']} outside). The frozen SVM-margin threshold is "
-         f"{open_set['threshold']:.6f}; margins are not probabilities. Correct accepted placement across all eligible "
-         f"evaluation works was {open_set['end_to_end_correct_placement']:.1%}.")
+         f"{open_set['threshold']:.6f}; margins are not probabilities. Of the suggestions it accepted, "
+         f"{open_set['accepted_correct_precision_all']:.1%} matched the OpenAlex label "
+         f"({open_set['accuracy_among_accepted_in']:.1%} for in-catalogue works). Correct accepted placement across "
+         f"all eligible evaluation works was {open_set['end_to_end_correct_placement']:.1%}.")
 published_figure("reports/figures/topic_model/open_set_roc.png",
                  "2024 development open-set ROC; the 2025 hold-out result is reported below.", width=560)
 st.warning(f"The 20% outside false-acceptance calibration target was not met on the 2024 evaluation group (observed "
@@ -75,6 +77,18 @@ a.metric("Macro-F1 (in-catalogue)", f"{final['closed_macro_f1']:.4f}")
 b.metric("In-catalogue acceptance", f"{final['in_catalogue_acceptance']:.1%}")
 c.metric("Outside false acceptance", f"{final['outside_false_acceptance']:.1%}")
 d.metric("AUROC", f"{final['auroc']:.3f}")
+accepted = final["accepted_in_catalogue"] + final["accepted_outside_catalogue"]
+a, b = st.columns(2)
+a.metric("Accepted suggestions that were correct", f"{final['accepted_correct_precision_all']:.1%}",
+         help=f"{final['correct_accepted']:,} of the {accepted:,} suggestions the model accepted matched the "
+              f"paper's OpenAlex primary topic. The others were "
+              f"{final['accepted_in_catalogue'] - final['correct_accepted']:,} wrong topics for papers in the "
+              f"fourteen topics and {final['accepted_outside_catalogue']:,} papers outside them. This is the "
+              "figure to expect for a draft whose topic is not known in advance.")
+b.metric("Same, papers in the fourteen topics only", f"{final['accuracy_among_accepted_in']:.1%}",
+         help=f"{final['correct_accepted']:,} of the {final['accepted_in_catalogue']:,} accepted suggestions for "
+              "papers whose OpenAlex topic is one of the fourteen. It leaves out papers outside the catalogue, so it "
+              "is higher than what an unknown draft should expect.")
 low, high = final["closed_macro_f1_bootstrap_95"]
 far_low, far_high = final["outside_false_acceptance_bootstrap_95"]
 st.write(f"The unchanged frozen model and 2024 threshold were applied once to {final['open_set_total']:,} eligible "

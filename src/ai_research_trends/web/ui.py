@@ -131,8 +131,13 @@ def open_brief_on(topic_id: str) -> None:
 
 
 def open_papers_on(topic_id: str) -> None:
-    """Go to Paper Explorer with only this topic selected; the visitor can change or clear it there."""
-    forget(*PAPER_FILTERS)
+    """Go to Paper Explorer's 2020–2025 sample with only this topic selected; the visitor can change it there.
+
+    The source is reset too: a visitor who last browsed synced papers would otherwise land on them, where
+    only primary topics match and a topic can have no papers yet.
+    """
+    forget(*PAPER_FILTERS, "paper_source")
+    st.session_state["paper_source"] = "sample"
     st.session_state["paper_topic"] = topic_id
     st.switch_page("views/papers.py")
 
@@ -274,7 +279,7 @@ def show_brief(brief: dict, names: dict[str, str]) -> None:
     st.write(brief["official_description"])
     if st.button("Find papers on this topic", type="primary", icon=":material/search:",
                  key=f"find_papers_{topic_id}",
-                 help="Opens Paper Explorer with this topic already selected."):
+                 help="Opens Paper Explorer's 2020–2025 sample with this topic already selected."):
         open_papers_on(topic_id)
     a, b, c = st.columns(3)
     a.metric("Sampled papers (main topic)", f"{brief['sample_primary_topic_works']:,}",

@@ -28,6 +28,13 @@ def test_published_2025_values_match_single_run_result():
     assert evidence["closed_set_in_catalogue"] == result["closed_set"]["n"]
     assert evidence["outside_false_acceptance"] == result["open_set"]["out_false_acceptance_rate"]
     assert evidence["auroc"] == result["open_set"]["auroc_in_vs_out"]
+    opened = result["open_set"]
+    assert evidence["accuracy_among_accepted_in"] == opened["accuracy_among_accepted_in"]
+    assert evidence["accepted_correct_precision_all"] == opened["accepted_correct_precision_all"]
+    assert (evidence["accepted_in_catalogue"], evidence["accepted_outside_catalogue"], evidence["correct_accepted"]) == (
+        opened["accepted_in"], opened["accepted_out"], opened["correct_accepted_in"])
+    accepted = evidence["accepted_in_catalogue"] + evidence["accepted_outside_catalogue"]
+    assert abs(evidence["correct_accepted"] / accepted - evidence["accepted_correct_precision_all"]) < 1e-12
     registry = json.loads((ROOT / "data/analysis/finalization_p3_final_test_registry.json").read_text())
     assert registry["status"] == "complete" and registry["result_sha256"] == evidence["source_sha256"]
 
@@ -71,6 +78,8 @@ def test_open_set_and_historical_pool_values_match_local_originals_when_availabl
     assert evidence["open_set"]["outside_false_acceptance"] == result["out_false_acceptance_rate"]
     assert evidence["open_set"]["auroc"] == result["auroc_in_vs_out"]
     assert evidence["open_set"]["end_to_end_correct_placement"] == result["end_to_end_correct_placement"]
+    assert evidence["open_set"]["accuracy_among_accepted_in"] == result["accuracy_among_accepted_in"]
+    assert evidence["open_set"]["accepted_correct_precision_all"] == result["accepted_correct_precision_all"]
     frame = pd.read_csv(pool)
     for strategy, prefix in (("eligible_historical", "original_pool"),
                              ("all_historical", "all_historical_pool")):

@@ -1,6 +1,8 @@
 # Reproducibility and artifact map
 
-Use a clean Ubuntu/Linux Python 3.11+ environment. Retained data and model
+Use a clean Ubuntu/Linux Python 3.11+ environment; on Windows, use WSL 2 with
+the `git` inside it and clone under the Linux home folder, not `/mnt/c` (see the
+[README](../README.md#quick-start)). Retained data and model
 artifacts are in Git LFS; the separate Paper Discovery index is Git-ignored and
 must be built once. No collection or retraining is required to start the site.
 
@@ -17,6 +19,7 @@ python -m pytest -q -ra -o addopts=''
 openalex-build-web-data verify data/artifacts/web/topic_explorer
 openalex-paper-discovery build
 openalex-paper-discovery verify
+openalex-check-setup
 streamlit run dashboard/app.py --server.address 127.0.0.1
 ```
 
@@ -49,7 +52,10 @@ Active application paths are declared once in
 run-named paths and three historical config names are symlinks to byte-identical
 canonical files, so historical manifest hashes remain valid. The symbolic
 links require a Git checkout with symlink support; Ubuntu/Linux is the tested
-environment. Do not copy just the link without its target. The Paper Discovery
+environment. Do not copy just the link without its target. `openalex-check-setup`
+reports a link that Git checked out as a plain file, a Git LFS file that is
+still a pointer, and line endings converted by Windows Git; `.gitattributes`
+(`* -text`) stops Git from converting them. The Paper Discovery
 index remains rebuildable and ignored at `data/artifacts/web/paper_discovery/`.
 
 The original collection and preprocessing manifests contain historical
@@ -78,6 +84,26 @@ its command, including RQ5, the training expansion and the open-set run.
 The training expansion's interim JSONL is also no longer kept. It is not
 identical to the raw file, so `openalex-verify-ml-expansion` rebuilds it from
 the verified pages in a temporary folder and requires the recorded SHA-256.
+
+### Re-running the data integration
+
+`openalex-integrate-topics` and `openalex-audit-ml-expansion` read that interim
+file from its recorded path, and the integration code, pinned by checksum,
+still defaults to the protocol's old location. Restore the file, pass the
+protocol's current path, and compare the result with the retained run:
+
+```bash
+openalex-verify-ml-expansion data/raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/manifest.json --restore-interim
+openalex-integrate-topics --protocol docs/history/protocols/FINALIZATION_P2_INTEGRATION_PROTOCOL.md \
+  --output-dir data/processed/ml_topic_classification/rerun_check
+openalex-verify-integrated-topics data/processed/ml_topic_classification/rerun_check \
+  --compare-dir data/processed/ml_topic_classification/finalization_p2_20261101_v3
+```
+
+`--restore-interim` writes the rebuilt file only after its SHA-256 matches the
+manifest; `data/interim/` is Git-ignored. The output folder must be new and
+inside the checkout. On 2026-12-17 all eight rebuilt tables were byte-identical
+to the retained run (about two minutes). Delete `rerun_check` afterwards.
 
 New runs also record where they came from: Git commit, uncommitted changes,
 Python and dependency versions, and source runs, under `provenance` in the

@@ -47,9 +47,12 @@ will be claimed.
 **Question:** How do institutions and countries collaborate in AI research?
 
 Build one row per `(work_id, institution_id)` and `(work_id, country_code)` after
-deduplication within a work. Create unordered pairs once per work. Full counting
-gives each observed edge one contribution per paper; fractional sensitivity gives
-each of `k(k-1)/2` pairs weight `1 / choose(k, 2)`. Self-loops are excluded.
+deduplication within a work. Create unordered pairs once per work. Edges use full
+counting: each observed pair gets one contribution per paper (`weight_works`).
+The sensitivity check recounts country pairs using only works whose country
+affiliations are complete (`complete_coverage_works`). Fractional counting
+(weight `1 / choose(k, 2)` per pair) was considered but not computed, so no
+result depends on it. Self-loops are excluded.
 
 Report works lacking affiliations/country codes. Country values reflect author
 affiliations, not nationality. Network prominence is not research quality.

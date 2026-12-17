@@ -158,6 +158,8 @@ def test_short_abstract_warning_is_shown_with_the_suggestion(require_lfs):
     assert "Abstract shorter than the training text-quality floor." in app.session_state["suggestion"]["warnings"]
     assert any("text-quality floor" in warning.value and "30 words" in warning.value for warning in app.warning)
     assert shown(app.caption, "Model status:")
+    # The model's track record on the 2025 test, both ways of counting (OpenAlex labels as the reference).
+    assert shown(app.caption, "64% of the suggestions this model accepted") and shown(app.caption, "topics, 95%")
 
 
 def test_invalid_search_text_is_not_reported_as_a_missing_index(require_lfs):

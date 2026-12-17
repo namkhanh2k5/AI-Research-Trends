@@ -4,6 +4,10 @@ The interim ``records.jsonl`` is no longer kept in the repository. It holds the
 saved pages' works plus their collection details, so a missing file is rebuilt
 from the verified pages in a temporary folder and must still match the SHA-256
 in the manifest. A file that is present but changed fails.
+
+``--restore-interim`` writes that rebuilt file back to the manifest's path, for
+the steps that read it (``openalex-audit-ml-expansion`` and
+``openalex-integrate-topics``). It is written only after its checksum matches.
 """
 
 from __future__ import annotations
@@ -11,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -20,7 +25,7 @@ from ai_research_trends.crawling.openalex_client import canonical_work_id, valid
 from ai_research_trends.preprocessing.validate_tables import file_sha256
 
 
-def verify(manifest_path: Path) -> dict:
+def verify(manifest_path: Path, restore_interim: bool = False) -> dict:
     manifest=json.loads(manifest_path.read_text())
     if manifest.get("status")!="complete" or manifest.get("complete") is not True:
         raise ValueError("Expansion run is incomplete")
@@ -61,6 +66,10 @@ def verify(manifest_path: Path) -> dict:
             raise ValueError("Interim JSONL checksum/size mismatch")
         with interim.open() as handle:
             interim_ids=[canonical_work_id(json.loads(line)["work"]["id"]) for line in handle]
+        if rebuilt and restore_interim:
+            target=Path(manifest["interim_jsonl_path"])
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(interim,target)
     with raw.open() as handle:
         raw_ids=[canonical_work_id(json.loads(line)["id"]) for line in handle]
     if raw_ids!=all_ids or interim_ids!=list(dict.fromkeys(all_ids)):
@@ -71,14 +80,17 @@ def verify(manifest_path: Path) -> dict:
             "verified_pages":pages,"raw_records":len(all_ids),"unique_work_ids":len(set(all_ids)),
             "duplicate_ids_across_strata":len(all_ids)-len(set(all_ids)),
             "raw_sha256":manifest["raw_jsonl_sha256"],"interim_sha256":manifest["interim_jsonl_sha256"],
-            "interim_file":"rebuilt_from_verified_pages" if rebuilt else "present"}
+            "interim_file":("restored" if restore_interim else "rebuilt_from_verified_pages") if rebuilt
+                           else "present"}
 
 
 def main(argv: list[str]|None=None) -> int:
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest",type=Path)
+    parser.add_argument("--restore-interim",action="store_true",
+                        help="Write the rebuilt interim records.jsonl to the manifest's path if it is missing")
     args=parser.parse_args(argv)
-    print(json.dumps(verify(args.manifest),indent=2))
+    print(json.dumps(verify(args.manifest,args.restore_interim),indent=2))
     return 0
 
 

@@ -16,6 +16,7 @@ from ai_research_trends.web.service import (
     suggestion_message, sync_snapshot, topic_brief, validate_draft,
 )
 from ai_research_trends.web import reading_list as saved
+from ai_research_trends.web.evidence import load_published_evidence
 from ai_research_trends.web.ui import (
     forget, header, human_date, human_time, md_escape, md_link, model, paper_discovery, reading_list, remember,
     research_data, save_button, show_brief, sync_unavailable,
@@ -137,6 +138,18 @@ def show_suggestion(result: dict) -> None:
                    help="The margin ranks the model's candidates; it is not a probability. The model learned "
                         "OpenAlex's machine-assigned topic labels, and a draft outside the fourteen topics can still "
                         f"get a wrong suggestion. {standing}".strip())
+        if track_record := tested_accuracy(result["model_version"]):
+            st.caption(track_record)
+
+
+def tested_accuracy(model_version: str) -> str | None:
+    """How often this model's accepted suggestions were right on the 2025 test; ``None`` for another model."""
+    final = load_published_evidence()["final_test_2025"]
+    if model_version != final["model_version"]:
+        return None
+    return (f"On {final['open_set_total']:,} papers from 2025, {final['accepted_correct_precision_all']:.0%} of the "
+            "suggestions this model accepted matched OpenAlex's topic; for papers that belong to one of the fourteen "
+            f"topics, {final['accuracy_among_accepted_in']:.0%}.")
 
 
 # ---------------------------------------------------------------- step 3: the visitor's own choice

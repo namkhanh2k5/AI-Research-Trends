@@ -11,7 +11,7 @@ to every full `git lfs pull`, and Git history would keep the old copies anyway.
 | Folder | What it holds | Changes? |
 |---|---|---|
 | `raw/` | Original OpenAlex API responses: the 12,000-work sample (`openalex_stratified/`), population counts (`openalex_aggregates/`), extra training works (`openalex_ml_expansion/`) and topic discovery | Never |
-| `interim/` | Placeholder for intermediate extracts (empty) | — |
+| `interim/` | Intermediate extracts, Git-ignored; restore the training expansion's with `openalex-verify-ml-expansion … --restore-interim` | — |
 | `processed/` | Cleaned Parquet tables: the eight research tables (`openalex_stratified/`) and the merged classifier training data (`ml_topic_classification/`) | Never |
 | `analysis/` | One folder per analysis run, each with a `manifest.json` of checksums | Never |
 | `metadata/` | Sampling plans, pilot profiles, population counts and topic validation snapshots | Never |
