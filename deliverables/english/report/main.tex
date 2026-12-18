@@ -39,10 +39,12 @@
 \renewcommand{\contentsname}{Table of Contents}
 \captionsetup[table]{position=top}
 \renewcommand{\arraystretch}{1.12}
+\setlength{\emergencystretch}{3em} % long \texttt names cannot be hyphenated
 
 \begin{document}
 
 % ------------------------------------------------------------------ title page
+\pagenumbering{Alph} % keeps the title page's link name apart from page 1
 \begin{titlepage}
 \centering
 {\large\bfseries HANOI UNIVERSITY OF SCIENCE AND TECHNOLOGY\par}
@@ -60,18 +62,18 @@ and Suggesting Topics for New Manuscripts\par}
 \vspace{0.7cm}
 \rule{0.72\textwidth}{0.4pt}\par
 \vspace{1.6cm}
-\begin{tabular}{@{}p{4.6cm}l@{}}
+\begin{tabular}{@{}l@{\hspace{1.2cm}}l@{}}
 \textbf{Course} & Introduction to Data Science\\
 \textbf{Class ID} & [Class ID]\\
 \textbf{Instructor} & [Instructor name]\\
 \textbf{Group} & [Group]\\[6pt]
 \textbf{Authors and student IDs} &
 \begin{tabular}[t]{@{}p{4.2cm}l@{}}
-[Member 1] & [Student ID]\\
-[Member 2] & [Student ID]\\
-[Member 3] & [Student ID]\\
-[Member 4] & [Student ID]\\
-[Member 5] & [Student ID]\\
+{[Member 1]} & {[Student ID]}\\
+{[Member 2]} & {[Student ID]}\\
+{[Member 3]} & {[Student ID]}\\
+{[Member 4]} & {[Student ID]}\\
+{[Member 5]} & {[Student ID]}\\
 \end{tabular}
 \end{tabular}
 \vfill
@@ -1220,9 +1222,12 @@ python -m pytest -q -ra -o addopts=''
 \texttt{openalex-check-setup} checks links, Git LFS files and the paper index and prints a fix for each problem.
 \texttt{openalex-final-test} has already run once; its registry blocks any rerun, so only the stored result can be
 read. Collecting new data requires an \texttt{OPENALEX\_API\_KEY} in a local \texttt{.env} file, which is never
-committed. The robustness analysis of Section~\ref{sec:robustness} is rebuilt with
-\texttt{openalex-sensitivity-rq2-rq3}, the representativeness check with
-\texttt{openalex-sample-representativeness} and the search evaluation with \texttt{openalex-evaluate-search}.
+committed. Three more commands rebuild the supplementary analyses:
+\begin{itemize}
+\item \texttt{openalex-sensitivity-rq2-rq3}: the robustness analysis of Section~\ref{sec:robustness};
+\item \texttt{openalex-sample-representativeness}: the representativeness check;
+\item \texttt{openalex-evaluate-search}: the search evaluation.
+\end{itemize}
 
 \chapter{Supplementary Tables}\label{app:supplementary}
 

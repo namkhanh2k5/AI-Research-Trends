@@ -45,6 +45,7 @@ def test_english_deliverables_are_complete():
         assert number in tex
     assert len(Presentation(english / "slides/AI_Research_Trends_Slides.pptx").slides) == 27
     assert (english / "slides/AI_Research_Trends_Slides.pdf").stat().st_size > 1000
+    assert (english / "report/main.pdf").stat().st_size > 1000
 
 
 def test_slides_and_demo_script_follow_the_thesis_topic_example():
