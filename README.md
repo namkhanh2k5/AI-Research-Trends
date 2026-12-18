@@ -96,7 +96,7 @@ reports/                  results: one folder per research question, the model a
   topic_model/              classifier development and the 2025 hold-out test
   figures/                  published figures (PNG; RQ1–RQ4 also as SVG)
   history/                  earlier planning, process and audit reports, kept for the record
-deliverables/             final academic report (MD/PDF/DOCX), slides and demo script
+deliverables/             final report (LaTeX/PDF), slides, demo script and team split
 src/ai_research_trends/   Python package: crawling → preprocessing → analysis → ml → web
 dashboard/                Streamlit app: app.py plus one file per page in views/
 config/                   study settings, topic catalogue and app artifact paths

@@ -3,8 +3,8 @@
 The slides and the report in English, laid out like the HUST course template:
 navy title bar, red rule and HUST logo on the slides; a title page with the BK
 logo, an abstract, a table of contents, numbered chapters, references and
-appendices in the report. The content matches the Vietnamese report in
-[../report/](../report/) as of 2026-12-18.
+appendices in the report. They replaced the earlier Vietnamese report and
+slides on 2026-12-19.
 
 | File | What it is |
 |---|---|

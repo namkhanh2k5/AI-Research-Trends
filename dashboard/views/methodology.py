@@ -117,13 +117,14 @@ st.write(f"No independent human semantic review was performed; metrics measure a
          f"affiliation coverage is incomplete, and OA comparisons are observational rather than causal. The app is a "
          f"local research prototype; private artifacts and redistribution rights prevent a public deployment claim.")
 reports = (
-    ("Download academic report (PDF)", ROOT / "deliverables/report/FINAL_ACADEMIC_REPORT.pdf", "application/pdf"),
+    ("Download academic report (PDF)", ROOT / "deliverables/english/report/main.pdf",
+     "AI_Research_Trends_Report.pdf", "application/pdf"),
     ("Download Phase 3 ML report (Markdown)", ROOT / "reports/topic_model/final_report.md",
-     "text/markdown"),
+     "final_report.md", "text/markdown"),
 )
-for column, (label, path, mime) in zip(st.columns(len(reports)), reports):
+for column, (label, path, file_name, mime) in zip(st.columns(len(reports)), reports):
     if path.is_file():
-        column.download_button(label, path.read_bytes(), file_name=path.name, mime=mime,
+        column.download_button(label, path.read_bytes(), file_name=file_name, mime=mime,
                                icon=":material/download:", width="stretch")
     else:
         column.warning(f"Optional report unavailable locally: {path.name}")

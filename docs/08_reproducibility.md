@@ -119,9 +119,10 @@ manifest authentication. GitHub availability is not a redistribution-rights
 assessment. The 2025 test was run once (`openalex-final-test`); its registry
 receipt blocks a rerun, so verify the stored result instead of re-executing.
 
-`python deliverables/generate.py` regenerates editable DOCX/PPTX from tracked
-source Markdown and figures; PDF rendering also requires LibreOffice and
-appropriate fonts. Inspect rendered pages, not just the source files. A
+`python deliverables/english/build.py` regenerates the slide deck (PPTX, and
+its PDF when LibreOffice is installed) and copies the report figures; add
+`--latex` to compile `deliverables/english/report/main.tex`, which needs
+`xelatex` or `tectonic`. Inspect rendered pages, not just the source files. A
 localhost health check can use `curl --fail
 http://127.0.0.1:8501/_stcore/health` after starting Streamlit; health alone
 does not establish page-level or responsive UI correctness. The browser tests do

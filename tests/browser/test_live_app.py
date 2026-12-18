@@ -242,7 +242,7 @@ def test_research_pages_paper_empty_and_real_download(browser, url):
     playwright.expect(page.get_by_text("Closed-set model comparison", exact=False)).to_be_visible()
     with page.expect_download() as download_info:
         page.get_by_role("button", name="Download academic report (PDF)").click()
-    assert download_info.value.suggested_filename == "FINAL_ACADEMIC_REPORT.pdf"
+    assert download_info.value.suggested_filename == "AI_Research_Trends_Report.pdf"
     assert not page.locator('[data-testid="stException"]').count()
     page.close()
 
