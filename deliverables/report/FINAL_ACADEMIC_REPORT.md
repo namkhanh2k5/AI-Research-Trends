@@ -110,6 +110,16 @@ Số đếm theo năm lấy từ truy vấn tổng hợp của OpenAlex trên to
 
 Năm 2025 có nhiều bài nhất trong mẫu vì tổng thể năm đó lớn nhất. Trọng số được gọi là *danh nghĩa*: OpenAlex không cam kết trả về mẫu ngẫu nhiên, nên không thể chứng minh mọi công trình trong một năm có cùng xác suất được chọn. Vì lý do này, đồ thị xu hướng dùng số đếm tổng thể chứ không dùng ước lượng có trọng số từ mẫu.
 
+Mẫu chỉ phân tầng theo năm, nên nhóm kiểm tra thêm xem mẫu có giữ đúng cơ cấu chủ đề của tổng thể không. Phép so sánh dùng hai loại số đếm tổng thể đã thu:
+- 14 chủ đề trong danh mục, đếm theo primary topic.
+- 5 nhóm chủ đề OpenAlex, đếm theo mọi chủ đề của bài.
+
+Với 18 trên 19 chủ đề và nhóm, tỷ lệ trong tổng thể nằm trong khoảng tin cậy 95% của ước lượng từ mẫu. Mọi chênh lệch đều dưới 0,5 điểm phần trăm, lớn nhất là Advanced Neural Network Applications (+0,41 điểm). Chủ đề duy nhất nằm ngoài khoảng là Generative Adversarial Networks and Image Synthesis (+0,31 điểm); với 19 phép so sánh, khoảng một lần lệch như vậy là có thể do ngẫu nhiên [13].
+
+Kết quả này cho thấy mẫu không lệch đáng kể về chủ đề. Nó không chứng minh mẫu đại diện trên các biến khác như loại công trình, phân ngành hay OA, vì số đếm tổng thể của các biến đó chưa được thu.
+
+![Ước lượng từ mẫu (khoảng tin cậy 95%) so với tỷ lệ trong tổng thể, theo chủ đề và nhóm chủ đề, 2020–2025.](../../reports/research/1_data_collection/figures/sample_representativeness.png)
+
 ### 3.3 Thu thập và kiểm tra
 
 Quy trình thu thập:
@@ -392,7 +402,25 @@ Một sinh viên chọn đề tài khóa luận về **phân đoạn khối u n�
 
 ![Classify My Research: ba gợi ý cho bản thảo về phân đoạn u não trên MRI, kèm độ đúng đã kiểm thử trên dữ liệu 2025.](../presentation/figures/classify_example_chrome.png)
 
-### 8.3 Cập nhật dữ liệu và mô hình
+### 8.3 Chất lượng tìm kiếm
+
+Chưa có người chấm mức liên quan của kết quả tìm kiếm, nên nhóm dùng hai thước đo tự động trên 500 bài chọn ngẫu nhiên từ mẫu [14]:
+
+| Bảng 7. Thước đo | Kết quả |
+|---|---:|
+| Tìm bằng đúng tiêu đề của bài: bài đó đứng đầu (Hit@1) | 96,0% |
+| Bài đó nằm trong 10 kết quả đầu (Hit@10) | 99,6% |
+| Hạng nghịch đảo trung bình (MRR, top 20) | 0,974 |
+| Tìm bằng tiêu đề và tóm tắt: kết quả cùng chủ đề OpenAlex với bài truy vấn (Precision@10) | 62,5% |
+| Cùng thước đo nếu chọn bài ngẫu nhiên | 1,8% |
+| Thời gian tìm trung vị | 156 ms |
+
+- **Tìm bài đã biết:** người dùng nhớ tiêu đề thì gần như luôn tìm thấy bài ở vị trí đầu.
+- **Bài tương tự:** trung bình 6,25 trên 10 kết quả cùng chủ đề với bài truy vấn, gấp khoảng 35 lần chọn ngẫu nhiên.
+
+Nhãn chủ đề là nhãn bạc và mỗi bài chỉ có một, nên một bài hữu ích thuộc chủ đề lân cận vẫn bị tính là sai. Thước đo này cho thấy kết quả nhất quán về chủ đề, chưa cho thấy nhà nghiên cứu thấy chúng hữu ích. Kết quả được xếp theo độ tương đồng văn bản, không theo trích dẫn hay chất lượng.
+
+### 8.4 Cập nhật dữ liệu và mô hình
 
 Dữ liệu bài mới từ 2026 được đồng bộ theo lịch 14 ngày (mục 3.5). Ngoài ra, từ ngày 15 của tháng 1, 4, 7 và 10, một quy trình huấn luyện lại mô hình với dữ liệu mới nhất. Mô hình mới chỉ được đánh giá trên quý gần nhất, một quý mà nó chưa từng thấy. Nó chỉ được đưa vào dùng khi qua mọi cổng kiểm tra:
 - macro-F1 không thấp hơn mô hình hiện tại quá 0,02;
@@ -401,7 +429,7 @@ Dữ liệu bài mới từ 2026 được đồng bộ theo lịch 14 ngày (m�
 
 Nếu không qua, mô hình đang dùng được giữ nguyên. Mô hình đóng băng `topic_placement_v2` luôn được giữ làm phương án dự phòng. Kết quả nghiên cứu và tập kiểm thử 2025 không bao giờ bị thay đổi bởi các quy trình này.
 
-### 8.4 Kiến trúc và an toàn
+### 8.5 Kiến trúc và an toàn
 
 Luồng xử lý: trình duyệt → Streamlit → lớp truy vấn dữ liệu và mô hình → gói dữ liệu và mô hình có manifest. Mã nguồn, dữ liệu đã xác minh và mô hình được công khai trên GitHub qua Git LFS. Chỉ mục tìm bài được dựng lại trên máy bằng một lệnh.
 
@@ -440,7 +468,7 @@ Lệnh `openalex-check-setup` kiểm tra liên kết, tệp Git LFS và chỉ m�
 ## 10. Thảo luận và hạn chế
 
 **Về dữ liệu.**
-- Mẫu lấy qua API không bảo đảm xác suất chọn.
+- Mẫu lấy qua API không bảo đảm xác suất chọn. Cơ cấu chủ đề của mẫu khớp tổng thể, nhưng các biến khác chưa được kiểm tra.
 - Thiếu tóm tắt làm giảm dữ liệu cho cả phân tích nhãn lẫn mô hình.
 - Thiếu FWCI ở mọi preprint khiến so sánh FWCI chỉ dựa trên một phần mẫu.
 - OpenAlex thay đổi theo thời gian, nên mọi con số là ảnh chụp tại thời điểm thu thập.
@@ -493,7 +521,7 @@ python deliverables/generate.py
 
 ## Phụ lục B — Từ điển dữ liệu rút gọn
 
-| Bảng 7. Bảng | Một dòng là | Ghi chú |
+| Bảng 8. Bảng | Một dòng là | Ghi chú |
 |---|---|---|
 | works | Một Work ID | Tiêu đề, năm, loại, OA, trích dẫn, FWCI, tóm tắt |
 | work_topics | Một cặp bài–chủ đề | Thứ tự chủ đề và điểm phân loại của OpenAlex (không phải chất lượng) |
@@ -508,7 +536,7 @@ Chi tiết đầy đủ ở `docs/05_data_dictionary.md` [10].
 
 ## Phụ lục C — Ma trận nguồn dữ liệu và khả năng suy luận
 
-| Bảng 8. Thành phần | Nguồn | Mẫu số | Có thể kết luận | Không thể kết luận |
+| Bảng 9. Thành phần | Nguồn | Mẫu số | Có thể kết luận | Không thể kết luận |
 |---|---|---|---|---|
 | RQ1 | Truy vấn tổng hợp đã xác minh | Công trình trong khung AI/CV | Số bản ghi theo năm tại thời điểm thu thập | Tăng trưởng của mọi nghiên cứu AI thế giới |
 | RQ2 | Mẫu 12.000 | Bài có trường trích dẫn | Phân phối trích dẫn trong mẫu | Chất lượng khoa học của từng bài |
@@ -522,7 +550,7 @@ Chi tiết đầy đủ ở `docs/05_data_dictionary.md` [10].
 
 ## Phụ lục D — Danh mục 14 chủ đề và F1 theo lớp
 
-| Bảng 9. Chủ đề OpenAlex | Bài 2024 | F1 2024 | Bài 2025 | F1 2025 |
+| Bảng 10. Chủ đề OpenAlex | Bài 2024 | F1 2024 | Bài 2025 | F1 2025 |
 |---|---:|---:|---:|---:|
 | T10036 Advanced Neural Network Applications | 143 | 0,889 | 160 | 0,876 |
 | T10028 Topic Modeling | 84 | 0,800 | 134 | 0,833 |
@@ -566,3 +594,7 @@ Nguồn: `reports/topic_model/final_test_2025.md` [9].
 [11] Dự án, `reports/research/2_rq1-rq4_landscape/analysis_report.md`.
 
 [12] Dự án, `reports/research/4_rq6_topic_labels/label_reliability_analysis.md`.
+
+[13] Dự án, `reports/research/1_data_collection/sample_representativeness.md`.
+
+[14] Dự án, `reports/web_app/search_quality_evaluation.md`.

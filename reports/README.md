@@ -7,7 +7,7 @@ question, read the **bold** one.
 
 | Question | Start here | Also in the folder |
 |---|---|---|
-| Data: what was collected and how clean it is | **[Collection report](research/1_data_collection/collection_report.md)** | [Data quality report](research/1_data_collection/data_quality_report.md) |
+| Data: what was collected and how clean it is | **[Collection report](research/1_data_collection/collection_report.md)** | [Data quality report](research/1_data_collection/data_quality_report.md), [sample vs population by topic](research/1_data_collection/sample_representativeness.md) |
 | RQ1 publication trends · RQ2 citations · RQ3 Open Access · RQ4 collaboration | **[Analysis report](research/2_rq1-rq4_landscape/analysis_report.md)**, with links to the CSV tables | 22 figures (PNG and SVG) in [figures/phase4/](figures/phase4/) |
 | RQ5 reference network | **[Final decision (no-go)](research/3_rq5_references/PHASE5_FINAL_DECISION.md)** | [Reference EDA](research/3_rq5_references/PHASE5_REFERENCE_EDA_REPORT.md) and the feasibility, pilot and retrieval studies behind the decision |
 | RQ6 topic labels | **[RQ6 report](research/4_rq6_topic_labels/rq6_report.md)** | [Label reliability](research/4_rq6_topic_labels/label_reliability_analysis.md), [classification feasibility](research/4_rq6_topic_labels/classification_feasibility.md), [catalogue validation](research/4_rq6_topic_labels/topic_catalogue_validation.md) |
@@ -29,6 +29,9 @@ The [research/](research/README.md) folder is numbered in the order the work was
 - [Paper discovery evaluation](web_app/paper_discovery_evaluation.md): what the
   text-similarity paper search can and cannot do. It has no human relevance
   judgements.
+- [Search quality](web_app/search_quality_evaluation.md): automatic measures on
+  500 sampled papers (finding a known title, and how many of ten results share
+  the query's topic), compared with a random pick.
 - [research_evidence.json](web_app/research_evidence.json): the small set of
   verified numbers that the dashboard displays.
 

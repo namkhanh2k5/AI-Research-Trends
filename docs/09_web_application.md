@@ -112,8 +112,12 @@ Git-ignored and rebuildable; no full-text paper collection,
 live API call or automatic app-start rebuild is performed. Non-English content
 is retained but English-centric vocabulary can underperform. Search ranking
 is not a relevance, novelty or plagiarism judgement. No human relevance
-evaluation (Precision@K, Recall@K, MRR or nDCG) is part of this project; see the
+evaluation is part of this project; see the
 [technical evaluation](../reports/web_app/paper_discovery_evaluation.md).
+Two automatic measures stand in for it in the
+[search quality report](../reports/web_app/search_quality_evaluation.md):
+known-title lookup (mean reciprocal rank) and how many of ten results share the
+query paper's OpenAlex topic (Precision@10), rebuilt with `openalex-evaluate-search`.
 
 ## Build and inspect
 

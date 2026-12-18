@@ -4,7 +4,7 @@ The folders are numbered in the order the work was done.
 
 | Folder | Covers | Main report |
 |---|---|---|
-| [1_data_collection/](1_data_collection/) | The 12,000-work OpenAlex sample, population counts and the eight cleaned tables | [collection_report.md](1_data_collection/collection_report.md), then [data_quality_report.md](1_data_collection/data_quality_report.md) |
+| [1_data_collection/](1_data_collection/) | The 12,000-work OpenAlex sample, population counts and the eight cleaned tables | [collection_report.md](1_data_collection/collection_report.md), then [data_quality_report.md](1_data_collection/data_quality_report.md) and [sample_representativeness.md](1_data_collection/sample_representativeness.md) |
 | [2_rq1-rq4_landscape/](2_rq1-rq4_landscape/) | RQ1 publication trends, RQ2 citations, RQ3 Open Access, RQ4 collaboration | [analysis_report.md](2_rq1-rq4_landscape/analysis_report.md) |
 | [3_rq5_references/](3_rq5_references/) | RQ5: what literature the sample cites, and whether a citation recommender is feasible | [PHASE5_FINAL_DECISION.md](3_rq5_references/PHASE5_FINAL_DECISION.md) |
 | [4_rq6_topic_labels/](4_rq6_topic_labels/) | RQ6: how reliable OpenAlex topic labels are, and whether a classifier can learn them | [rq6_report.md](4_rq6_topic_labels/rq6_report.md) |
