@@ -33,6 +33,20 @@ def test_expanded_editable_deliverables_have_numbered_evidence():
     assert len(Presentation(ROOT / "deliverables/presentation/FINAL_PRESENTATION.pptx").slides) == 16
 
 
+def test_english_deliverables_are_complete():
+    from pptx import Presentation
+
+    english = ROOT / "deliverables/english"
+    tex = (english / "report/main.tex").read_text()
+    figures = re.findall(r"\\includegraphics(?:\[[^]]*\])?\{([^}]+)\}", tex)
+    assert len(figures) >= 20
+    assert all((english / "report" / name).is_file() for name in figures)
+    for number in ("937,493", "0.8808", "0.8698", "21.66", "20.98"):
+        assert number in tex
+    assert len(Presentation(english / "slides/AI_Research_Trends_Slides.pptx").slides) == 27
+    assert (english / "slides/AI_Research_Trends_Slides.pdf").stat().st_size > 1000
+
+
 def test_slides_and_demo_script_follow_the_thesis_topic_example():
     from pptx import Presentation
 

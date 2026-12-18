@@ -33,3 +33,10 @@ data/application/openalex_sync/
 data/application/model_refresh/
 data/application/ytd_counts/
 data/application/reading_list*.json
+# LaTeX build files of the English report.
+deliverables/english/report/*.aux
+deliverables/english/report/*.log
+deliverables/english/report/*.out
+deliverables/english/report/*.toc
+deliverables/english/report/*.xdv
+deliverables/english/report/*.synctex.gz
