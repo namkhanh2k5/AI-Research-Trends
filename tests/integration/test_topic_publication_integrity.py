@@ -20,7 +20,8 @@ def test_public_summary_matches_catalogue_and_decision_text():
     assert summary["catalogue_sha256"]==file_sha256(ROOT/"config"/"phase6b_catalogue.yaml")
     assert summary["metadata_sha256"]==file_sha256(ROOT/"config"/"phase6b_topic_metadata.csv")
     assert summary["outputs_verified"]==34
-    assert "REVISE" in report and "2025 final test remains sealed" in report
+    assert "REVISE" in report and "2025 final test was sealed" in report
+    assert "remains sealed" not in report and "final_test_2025.md" in report
     evaluation=summary["open_set"]["svm_max_decision"]["evaluation"]
     assert f'{100*evaluation["in_acceptance_rate"]:.1f}%' in report
     assert f'{100*evaluation["out_false_acceptance_rate"]:.1f}%' in report

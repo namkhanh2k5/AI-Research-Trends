@@ -10,6 +10,7 @@ The final course submission.
 | [presentation/DEMO_SCRIPT.md](presentation/DEMO_SCRIPT.md) | Step-by-step script for the live app demo |
 | [presentation/figures/](presentation/figures/) | App screenshots used in the slides |
 | [generate.py](generate.py) | Rebuilds the DOCX and PPTX (and PDFs, if LibreOffice is installed) from the tracked sources |
+| [PHAN_CONG_CONG_VIEC.docx](PHAN_CONG_CONG_VIEC.docx) | How the work is split among the five team members (in Vietnamese) |
 
 The slides and the demo script follow one example: a thesis on segmenting brain
 tumours in MRI scans, from reading about the topic to saving three papers. They
