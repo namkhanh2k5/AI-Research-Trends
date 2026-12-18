@@ -10,23 +10,21 @@ The final course submission.
 | [presentation/DEMO_SCRIPT.md](presentation/DEMO_SCRIPT.md) | Step-by-step script for the live app demo |
 | [presentation/figures/](presentation/figures/) | App screenshots used in the slides |
 | [generate.py](generate.py) | Rebuilds the DOCX and PPTX (and PDFs, if LibreOffice is installed) from the tracked sources |
-| [PHAN_CONG_CONG_VIEC.docx](PHAN_CONG_CONG_VIEC.docx) | How the work is split among the five team members (in Vietnamese) |
+| [PHAN_CONG_CONG_VIEC.docx](PHAN_CONG_CONG_VIEC.docx), [.pdf](PHAN_CONG_CONG_VIEC.pdf) | How the work is split among the five team members (in Vietnamese) |
 
-The slides and the demo script follow one example: a thesis on segmenting brain
-tumours in MRI scans, from reading about the topic to saving three papers. They
-were updated on 2026-12-11.
+The report, the slides and the demo script follow one example: a thesis on
+segmenting brain tumours in MRI scans, from reading about the topic to saving
+three papers. All three were rewritten on 2026-12-18 to match the current app:
+seven pages, a reading list kept on this computer, works synced from 2026
+onward, the quarterly model refresh and the light theme. The slides use a light
+background so they read on a projector, and the app screenshots in
+[presentation/figures/](presentation/figures/) were retaken in Chrome on that
+date. The version first submitted is in the Git history (commit `843a04f` and
+earlier).
 
 Rebuild from the repository root:
 
 ```bash
 python deliverables/generate.py                 # everything
-python deliverables/generate.py --only slides   # leave the report as submitted
+python deliverables/generate.py --only slides   # just the slides and their PDF
 ```
-
-The report describes the project as submitted: the app then had six pages and no
-reading list. Its PDF and DOCX were rendered at submission time, so their
-reference lists cite the repository paths of that time. The Markdown report
-uses the same reference numbers with the current paths. Since 2026-12-17 it also
-has two more rows in Table 4 (how many accepted suggestions were correct, with
-and without papers outside the 14 topics) and no longer calls the data and
-model Git-ignored.

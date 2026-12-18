@@ -1,72 +1,105 @@
 # PHÂN TÍCH XU HƯỚNG NGHIÊN CỨU AI/CV VÀ HỆ THỐNG HỖ TRỢ KHÁM PHÁ CHỦ ĐỀ DỰA TRÊN OPENALEX
 
-**Báo cáo dự án Nhập môn Khoa học dữ liệu · Bản thảo có thể tái tạo · cập nhật 20/11/2026**
+**Báo cáo dự án Nhập môn Khoa học dữ liệu · cập nhật 18/12/2026**
 
-> Báo cáo này trình bày kết quả đã kiểm chứng, không phải bằng chứng một hệ thống phân loại chủ đề tự động đã được thẩm định bởi chuyên gia. Đánh giá ngữ nghĩa bởi người chấm độc lập đã được rút khỏi phạm vi và không thực hiện. Tập kiểm thử 2025 đã được chạy đúng một lần trên mô hình đóng băng.
+> Mọi chỉ số của mô hình trong báo cáo đo mức khớp với nhãn chủ đề do OpenAlex gán tự động (nhãn bạc), không phải độ đúng do chuyên gia xác nhận. Việc chấm nhãn bởi người chấm độc lập đã được rút khỏi phạm vi dự án. Tập kiểm thử 2025 được chạy đúng một lần trên mô hình đã đóng băng.
 
 ## Tóm tắt
 
-Dự án xây dựng quy trình thu thập, chuẩn hóa, phân tích thống kê và học máy trên dữ liệu học thuật OpenAlex. Khung nghiên cứu được định nghĩa chặt: công trình công bố từ 2020-01-01 đến 2025-12-31, thuộc loại article/review/preprint, có *primary subfield* 1702 (Artificial Intelligence) hoặc 1707 (Computer Vision and Pattern Recognition); ấn phẩm bị rút khỏi xuất bản được loại khỏi ước lượng chính. Tổng thể không đồng nghĩa với “mọi nghiên cứu AI trên thế giới”. Số liệu xu hướng được lấy từ tổng hợp trên toàn khung OpenAlex, tách biệt với mẫu chi tiết 12.000 công trình. Mẫu cho phép nghiên cứu trích dẫn, truy cập mở (OA), hợp tác và khám phá giấy tờ, nhưng xác suất chọn của API chưa được chứng minh, vì vậy trọng số mẫu chỉ mang tính danh nghĩa.
+Dự án nghiên cứu các công trình AI và thị giác máy tính (AI/CV) công bố từ 2020 đến 2025 trên OpenAlex. Khung nghiên cứu gồm bài báo, bài tổng quan và preprint có *primary subfield* là Artificial Intelligence (1702) hoặc Computer Vision and Pattern Recognition (1707), không tính bài đã bị rút. Nhóm dùng hai lớp dữ liệu. Số đếm toàn bộ khung (937.493 công trình) trả lời câu hỏi về xu hướng. Một mẫu phân tầng 12.000 công trình phục vụ phân tích trích dẫn, truy cập mở, hợp tác và tài liệu tham khảo.
 
-Phân tích mô tả và hồi quy làm rõ tác động của tuổi bài báo, kiểu công trình và dữ liệu thiếu. Thành phần ML dự đoán nhãn chủ đề chính do OpenAlex gán cho 14 chủ đề chọn trước, dùng TF-IDF và Linear SVM; macro-F1 trên 681 công trình phát triển năm 2024 là 0,8808. Tỷ lệ chấp nhận nhầm ngoài danh mục đạt 21,66% trong đánh giá phát triển, lớn hơn mục tiêu hiệu chỉnh. Khi chạy một lần trên tập kiểm thử thời gian 2025, mô hình đóng băng đạt macro-F1 0,8698 trên 831 công trình và tỷ lệ chấp nhận nhầm 20,98% trên 2.318 công trình. Sản phẩm cuối là trang khám phá dữ liệu cục bộ và công cụ *gợi ý cần người dùng xác nhận*, không phải bộ phân loại được chuyên gia kiểm định hay một thước đo chất lượng khoa học.
+Kết quả chính:
+- Số công trình tăng từ 125.506 (2020) lên 232.476 (2025).
+- Trích dẫn lệch phải mạnh: trung vị 2 và 37,75% bài chưa có trích dẫn nào.
+- Sau khi điều chỉnh, truy cập mở Gold và Green liên hệ dương với trích dẫn. Đây là liên hệ có điều kiện, không phải quan hệ nhân quả.
+- Dữ liệu tham khảo không đủ để làm hệ gợi ý tài liệu, nên hướng này bị loại (NO-GO).
+
+Thành phần học máy gợi ý một trong 14 chủ đề OpenAlex từ tiêu đề và tóm tắt, dùng TF-IDF và Linear SVM.
+- **Phát triển 2024:** macro-F1 0,8808 trên 681 công trình, chấp nhận nhầm 21,66% bài ngoài danh mục.
+- **Kiểm thử 2025 (chạy một lần):** macro-F1 0,8698 trên 831 công trình, chấp nhận nhầm 20,98%.
+
+Sản phẩm cuối là một website chạy cục bộ gồm bảy trang. Website giúp sinh viên đi từ một đề tài tới chủ đề liên quan, tìm bài, lưu danh sách đọc và nhận gợi ý chủ đề cho bản thảo. Mọi gợi ý đều cần người dùng xác nhận.
 
 **Từ khóa:** OpenAlex; thư mục học; trí tuệ nhân tạo; thị giác máy tính; truy cập mở; TF-IDF; Linear SVM; nhãn bạc.
 
 ## 1. Giới thiệu
 
-### 1.1 Bối cảnh và vấn đề
+### 1.1 Bối cảnh và mục tiêu
 
-Người mới tham gia nghiên cứu AI/CV đối diện lượng công trình lớn, thay đổi nhanh, nhiều thuật ngữ và bằng chứng trích dẫn không đồng đều. Các trang tìm kiếm học thuật cung cấp bản ghi nhưng ít khi phân biệt rạch ròi số liệu tổng thể với mẫu chi tiết hoặc nêu độ bất định của nhãn chủ đề. Mục tiêu của dự án là tạo một nghiên cứu Khoa học dữ liệu tái lập được đồng thời cung cấp giao diện tra cứu có phạm vi rõ ràng.
+Người mới bắt đầu nghiên cứu AI/CV gặp ba khó khăn:
+- Số lượng bài rất lớn và tăng nhanh.
+- Thuật ngữ thay đổi liên tục.
+- Các con số trên trang tìm kiếm học thuật hiếm khi cho biết chúng được đếm trên tập nào.
+
+Dự án có hai mục tiêu:
+- Thực hiện một nghiên cứu khoa học dữ liệu tái lập được về lĩnh vực này.
+- Xây một công cụ tra cứu nói rõ mỗi con số lấy từ đâu và tin được tới mức nào.
 
 ### 1.2 Câu hỏi nghiên cứu
 
-RQ1: Số công trình và chủ đề nghiên cứu trong khung AI/CV đã thay đổi như thế nào giai đoạn 2020–2025? RQ2: Chỉ báo trích dẫn khác nhau ra sao giữa năm, loại công trình và phân ngành? RQ3: OA liên hệ với chỉ báo trích dẫn như thế nào sau khi xét yếu tố thành phần? RQ4: Dữ liệu liên kết cơ quan và quốc gia thể hiện hợp tác ra sao? RQ5: Mạng tài liệu tham khảo trong mẫu có đặc điểm gì, và có đủ cho hệ gợi ý tài liệu hay không? RQ6: Nhãn chủ đề OpenAlex phù hợp đến đâu để xây dựng bài toán phân loại văn bản có giới hạn?
+- **RQ1.** Số công trình và các chủ đề trong khung AI/CV thay đổi thế nào giai đoạn 2020–2025?
+- **RQ2.** Chỉ báo trích dẫn khác nhau ra sao giữa các năm, loại công trình và phân ngành?
+- **RQ3.** Truy cập mở (OA) liên hệ với trích dẫn thế nào sau khi xét năm, loại bài và phân ngành?
+- **RQ4.** Dữ liệu liên kết cơ quan và quốc gia cho thấy hợp tác ra sao?
+- **RQ5.** Mạng tài liệu tham khảo trong mẫu có đủ để xây hệ gợi ý tài liệu hay không?
+- **RQ6.** Nhãn chủ đề của OpenAlex có dùng được làm nhãn cho một bài toán phân loại văn bản có giới hạn không?
 
-### 1.3 Đóng góp và phạm vi
+Sáu câu hỏi tạo thành một mạch:
+- RQ1 dùng số đếm toàn bộ khung.
+- RQ2–RQ4 dùng mẫu chi tiết, có tính đến dữ liệu thiếu.
+- RQ5 thử một ý tưởng học máy và bác bỏ nó khi bằng chứng không đủ.
+- RQ6 xác định giới hạn của nhãn chủ đề trước khi dùng chúng để huấn luyện mô hình.
 
-Đóng góp gồm: khung chọn công trình và nhật ký truy xuất có checksum; bảng phân tích quan hệ; đánh giá thiếu dữ liệu; kết quả RQ1–RQ6 có mẫu số rõ; so sánh mô hình theo thời gian; chính sách từ chối ngoài danh mục; giao diện sáu chức năng có chỉ dẫn giới hạn. Phân tích không bao phủ mọi ngành AI, không xác định quan hệ nhân quả OA–trích dẫn, không xác lập độ đúng ngữ nghĩa nếu chưa có chấm độc lập.
+Cách tách này ngăn hai kiểu suy diễn sai. Mô hình phân loại tốt không có nghĩa các kết luận thư mục học cũng đúng, và ngược lại.
 
-### 1.4 Người dùng và tình huống sử dụng
+### 1.3 Đóng góp
 
-Đối tượng chính là sinh viên bắt đầu đọc tài liệu AI/CV, người hướng dẫn cần một bản tóm tắt có nguồn gốc, và người nghiên cứu muốn thăm dò một chủ đề trước khi tìm kiếm chuyên sâu. Một lượt sử dụng hợp lý bắt đầu từ xu hướng xuất bản ở mức tổng thể, chuyển sang bối cảnh của chủ đề và bài báo trong mẫu, sau đó nhập tiêu đề–tóm tắt để nhận tối đa ba gợi ý. Người dùng phải chọn hoặc sửa chủ đề trước khi xem Topic Brief. Gợi ý này không thay thế tra cứu thủ công, phản biện học thuật hay quyết định nơi công bố.
+- Bộ dữ liệu có nhật ký truy xuất, manifest và checksum SHA-256 cho từng trang phản hồi.
+- Tám bảng Parquet có khóa rõ ràng, cùng báo cáo dữ liệu thiếu.
+- Kết quả RQ1–RQ6, mỗi kết quả ghi rõ mẫu số.
+- Mô hình phân loại chủ đề được so sánh với hai mô hình cơ sở và hai thuật toán khác. Mô hình có quy tắc từ chối bài ngoài danh mục và được kiểm thử theo thời gian.
+- Website bảy trang dùng dữ liệu đã xác minh. Website có danh sách đọc lưu trên máy, dữ liệu bài mới từ 2026 được đồng bộ định kỳ, và quy trình huấn luyện lại mô hình hằng quý có cổng kiểm tra.
 
-Sáu câu hỏi tạo thành một mạch dữ liệu khoa học: RQ1 dùng thống kê tổng thể; RQ2–RQ4 dùng quan sát chi tiết có lưu ý thiếu dữ liệu; RQ5 kiểm tra một ý tưởng ML trên mạng tham khảo và bác bỏ khi bằng chứng không đủ; RQ6 xác định giới hạn của nhãn chủ đề trước khi dùng chúng cho mô hình. Cách tách này ngăn việc trình bày thành công của bộ phân loại như bằng chứng rằng các suy luận thư mục học cũng đúng, hoặc ngược lại.
+### 1.4 Báo cáo không khẳng định điều gì
 
-## 2. Cơ sở lý thuyết và nghiên cứu liên quan
+Dự án không bao phủ mọi nghiên cứu AI trên thế giới. Báo cáo không xác định quan hệ nhân quả giữa OA và trích dẫn. Báo cáo cũng không khẳng định độ đúng ngữ nghĩa của nhãn chủ đề, vì chưa có người chấm độc lập. Website là nguyên mẫu nghiên cứu, chưa được đánh giá với người dùng thật.
 
-OpenAlex là đồ thị tri thức học thuật có thực thể công trình, tác giả, tổ chức và chủ đề [1], [2]. Một công trình có thể mang nhiều chủ đề; *primary topic* là nhãn một giá trị và được gán bằng mô hình của OpenAlex, không phải nhãn chuẩn của chuyên gia [3]. Chỉ số trích dẫn bị ảnh hưởng bởi tuổi công trình và phạm vi ngành; số lần trích dẫn không đồng nhất với chất lượng. FWCI hỗ trợ so sánh tương đối trong giới hạn dữ liệu có sẵn, nhưng thiếu có hệ thống ở preprint trong mẫu này.
+## 2. Cơ sở lý thuyết
 
-TF-IDF biểu diễn tầm quan trọng tương đối của thuật ngữ trong tập văn bản [4]. Complement Naive Bayes, Logistic Regression và Linear SVM tạo ba giả định học khác nhau; việc fit vectorizer chỉ trên tập huấn luyện giúp tránh rò rỉ dữ liệu [5], [6]. Mô hình chỉ học tương quan giữa văn bản tiêu đề/tóm tắt và nhãn chính OpenAlex. Dù đạt điểm cao so với nhãn bạc, nó vẫn có thể lặp lại sai lệch gán nhãn của nguồn. Công cụ khám phá tài liệu dựa trên đồ thị tham khảo được xem xét ở RQ5 nhưng đã bị loại khỏi nhiệm vụ ML chính do độ phủ ứng viên thấp [7].
+### 2.1 OpenAlex và nhãn chủ đề
 
-### 2.1 Đơn vị đo lường và lớp phân loại
+OpenAlex là chỉ mục học thuật mở, chứa công trình, tác giả, tổ chức và chủ đề [1], [2]. Chủ đề được sắp theo bốn cấp: domain, field, subfield và topic. Một công trình có thể mang nhiều topic, nhưng chỉ có một *primary topic*. Primary topic do mô hình của OpenAlex gán, không phải chuyên gia [3]. Vì vậy số bài theo từng topic có thể chồng lắp, và tổng các topic không bằng tổng số công trình. Ba nhãn LLM, RAG và Multimodal AI trong phân tích được tạo bằng quy tắc từ khóa trên tiêu đề và tóm tắt. Chúng là một tầng đo riêng, không so trực tiếp với topic của OpenAlex được.
 
-OpenAlex cung cấp thứ bậc domain–field–subfield–topic. Điều kiện khung nghiên cứu áp dụng lên *primary subfield*, trong khi một bài có thể có nhiều topic và chỉ một *primary topic*. Bởi vậy số bài có một topic bất kỳ có thể chồng lắp với các topic khác; tổng các cột topic không bắt buộc bằng tổng số Work ID. Ba nhãn LLM, RAG và Multimodal AI được xây từ quy tắc tiêu đề/tóm tắt, không được xem là các chủ đề OpenAlex chuyên biệt hay một danh mục đầy đủ. Phần trăm từ hai tầng phân loại không phải cùng một ước lượng nếu không xác định lại mẫu số và cách gán nhãn [3], [10].
+### 2.2 Chỉ số trích dẫn và giới hạn
 
-### 2.2 Chỉ báo ảnh hưởng và giới hạn diễn giải
+`cited_by_count` là số trích dẫn OpenAlex ghi nhận tại thời điểm truy xuất và sẽ thay đổi khi chỉ mục được cập nhật. Bài cũ có nhiều thời gian tích lũy trích dẫn hơn, nên so sánh giữa các năm mà không chuẩn hóa sẽ nghiêng về bài cũ. FWCI là chỉ báo tương đối theo ngành và năm do OpenAlex cung cấp. Trong mẫu, mọi preprint đều thiếu FWCI. Số trích dẫn không đồng nghĩa với chất lượng khoa học. OA cũng không được phân ngẫu nhiên cho các bài, nên hồi quy chỉ mô tả liên hệ có điều kiện.
 
-`cited_by_count` là số trích dẫn mà OpenAlex ghi nhận tại một thời điểm; nó thay đổi khi chỉ mục được cập nhật. Một công trình cũ có thời gian tích lũy dài hơn, nên so sánh năm không chuẩn hóa sẽ nghiêng về bài cũ. `fwci` là chỉ báo tương đối theo bối cảnh ngành/thời gian do nguồn cung cấp, không phải một đo lường trực tiếp về chất lượng hoặc tác động xã hội. Phân tích theo FWCI bị thiếu không ngẫu nhiên khi mọi preprint trong mẫu đều không có giá trị. OA cũng không được phân công ngẫu nhiên; loại công trình, thời điểm và lựa chọn đăng tải đồng thời liên quan tới OA và trích dẫn. Hồi quy quan sát giúp mô tả liên hệ có điều kiện nhưng không loại bỏ mọi yếu tố nhiễu.
+### 2.3 Phân loại văn bản và quyền từ chối
 
-### 2.3 Từ văn bản đến mô hình có quyền từ chối
+TF-IDF biểu diễn văn bản bằng trọng số của từ và cụm hai từ: từ xuất hiện ở quá nhiều văn bản bị giảm trọng số [4], [5]. Ba thuật toán được so sánh, mỗi thuật toán dựa trên một giả định khác nhau:
+- **Complement Naive Bayes:** quy tắc xác suất đơn giản.
+- **Logistic Regression:** ranh giới tuyến tính.
+- **Linear SVM:** ranh giới có lề lớn nhất [6].
 
-TF-IDF giảm trọng số của từ xuất hiện rộng và có thể biểu diễn cả unigram/bigram, phù hợp với tên phương pháp kỹ thuật. ComplementNB xây quy tắc xác suất đơn giản để xử lý phân bố từ; Logistic Regression học ranh giới tuyến tính phân biệt nhiều lớp; Linear SVM tối đa hóa biên phân loại. Không mô hình nào tự biết một bản thảo thuộc ngoài 14 lớp đã chọn. Chính sách *open-set* dùng điểm biên để từ chối hoặc yêu cầu xác nhận, song điểm này không được hiệu chỉnh thành xác suất đúng ngữ nghĩa. Kết quả phát triển của bộ từ chối phải được đọc cùng tỷ lệ nhận nhầm ngoài danh mục và giới hạn nhãn bạc.
+Mô hình chỉ học mối liên hệ giữa văn bản và nhãn OpenAlex, nên có thể lặp lại sai lệch của nguồn nhãn. Một mô hình chỉ biết 14 lớp không tự nhận ra bài thuộc chủ đề khác. Vì vậy cần một quy tắc *open-set*: khi điểm lề quá thấp, mô hình từ chối hoặc yêu cầu người dùng xác nhận. Điểm lề của SVM không phải xác suất.
 
-## 3. Thu thập dữ liệu và thiết kế mẫu
+## 3. Dữ liệu và thiết kế mẫu
 
-### 3.1 Hai lớp dữ liệu
+### 3.1 Khung nghiên cứu
 
-Lớp **tổng thể** gồm các yêu cầu tổng hợp OpenAlex trên bộ lọc ngày, loại, primary subfield và trạng thái rút bài nhất quán. Lớp **chi tiết** gồm 12.000 Work ID duy nhất, phân tầng theo năm 2020–2025. Số mẫu theo năm lần lượt là 1.607; 1.650; 1.615; 1.865; 2.287; 2.976. Tổng thể chính không rút bài tại thời điểm thu thập Phase 2 là **937.493** công trình; tổng thể bao gồm rút bài để phân tích nhạy cảm là **942.825** [8]. Đây là ảnh chụp dữ liệu thay đổi theo thời gian, không phải hằng số toàn cục.
+Một công trình thuộc khung khi thỏa đồng thời các điều kiện sau:
+- `publication_date` từ 2020-01-01 đến 2025-12-31.
+- Loại `article`, `review` hoặc `preprint`.
+- Primary subfield là 1702 hoặc 1707.
+- `is_retracted = false`.
 
-### 3.2 Thu thập và kiểm toán
+Một chuỗi phụ có tính cả bài bị rút, chỉ dùng cho phân tích độ nhạy. Tổng thể chính có **937.493** công trình; nếu tính cả bài bị rút là **942.825** [8]. Đây là ảnh chụp tại thời điểm thu thập, không phải hằng số.
 
-Quy trình dùng API có xác thực, giới hạn tốc độ, phân trang, lưu phản hồi gốc, manifest và SHA-256. 123 trang dữ liệu đã được xác minh; 12.000 ID chuẩn không trùng, raw và interim JSONL khớp checksum [8]. Phân bổ theo năm dùng phương pháp số dư lớn nhất từ số dân số mỗi tầng; xác suất chọn và trọng số tính từ kế hoạch được gọi là *danh nghĩa* vì OpenAlex không cam kết thiết kế lấy mẫu xác suất. Không dùng một mẫu cân bằng theo chủ đề để suy ra độ phổ biến trong tổng thể.
+### 3.2 Tổng thể và mẫu
 
-### 3.3 Mở rộng dữ liệu ML
+Số đếm theo năm lấy từ truy vấn tổng hợp của OpenAlex trên toàn khung, không ước lượng từ mẫu. Mẫu chi tiết gồm 12.000 công trình, phân tầng theo năm. Số bài mỗi năm tỷ lệ với tổng thể năm đó, chia theo phương pháp số dư lớn nhất.
 
-2.515 bản ghi bổ sung được thu thập có chủ đích để tăng hỗ trợ các chủ đề của huấn luyện lịch sử, tạo 14.515 bản ghi nguồn và 14.470 nhóm phiên bản [9]. Tập mở rộng chỉ phục vụ ML, không được đưa vào số liệu xu hướng, trích dẫn, OA hoặc hợp tác của tổng thể/mẫu gốc. Việc tăng hỗ trợ lớp không làm mẫu trở nên đại diện cho dân số AI/CV.
-
-### 3.4 Định nghĩa ước lượng và kiểm soát chọn mẫu
-
-| Bảng 1. Tầng năm | Tổng thể chính N_h | Mẫu chi tiết n_h | Trọng số danh nghĩa N_h/n_h |
+| Bảng 1. Năm | Tổng thể chính N_h | Mẫu chi tiết n_h | Trọng số danh nghĩa N_h/n_h |
 |---|---:|---:|---:|
 | 2020 | 125.506 | 1.607 | 78,100 |
 | 2021 | 128.893 | 1.650 | 78,117 |
@@ -75,277 +108,438 @@ Quy trình dùng API có xác thực, giới hạn tốc độ, phân trang, lư
 | 2024 | 178.694 | 2.287 | 78,135 |
 | 2025 | 232.476 | 2.976 | 78,117 |
 
-Bảng 1 được chép từ kế hoạch lấy mẫu Phase 2 đã xác minh, không tính lại từ tệp 12.000 bài. Năm 2025 nhận nhiều bài nhất vì tổng thể cùng năm lớn nhất, không phải vì người nghiên cứu giả định đây là chủ đề quan trọng hơn. Trọng số hiển thị đã làm tròn ba chữ số thập phân; khi cần tái lập phép tính phải dùng giá trị đầy đủ trong kế hoạch JSON. Việc các trọng số gần nhau chỉ phản ánh phân bổ theo năm tương ứng với dân số, không chứng minh rằng mọi Work ID trong tầng có cùng xác suất được OpenAlex trả về. Cần tách *nhiệm vụ lập kế hoạch thu thập* với *khẳng định thiết kế xác suất*.
+Năm 2025 có nhiều bài nhất trong mẫu vì tổng thể năm đó lớn nhất. Trọng số được gọi là *danh nghĩa*: OpenAlex không cam kết trả về mẫu ngẫu nhiên, nên không thể chứng minh mọi công trình trong một năm có cùng xác suất được chọn. Vì lý do này, đồ thị xu hướng dùng số đếm tổng thể chứ không dùng ước lượng có trọng số từ mẫu.
 
-Điều kiện tuyển chọn áp dụng đồng thời lên `publication_date` từ 2020-01-01 đến 2025-12-31, loại `article`, `review`, `preprint`, primary subfield 1702 hoặc 1707, và `is_retracted=false` cho chuỗi chính. Chuỗi tất cả công trình chỉ khác ở điều kiện rút bài, được giữ cho phân tích nhạy cảm. Không lấy số đếm từ các truy vấn topic riêng rẽ rồi cộng lại vì một Work ID có thể xuất hiện ở nhiều topic. Kiểm tra hậu thu thập đối chiếu ngày chính xác, loại công trình, primary subfield, trạng thái rút bài và Work ID chuẩn; riêng năm công bố được so với ngày để phát hiện bất nhất [8].
+### 3.3 Thu thập và kiểm tra
 
-Mỗi tầng năm nhận `n_h` mục tiêu theo phương pháp số dư lớn nhất từ `N_h`; hồ sơ kế hoạch ghi `N_h`, `n_h`, xác suất danh nghĩa `n_h/N_h` và trọng số danh nghĩa `N_h/n_h`. Đây là phép phân bổ tải thu thập, không là bằng chứng API tạo mẫu đều hoặc độc lập. Vì vậy đồ thị xu hướng chính dùng tổng hợp OpenAlex, không dùng ước lượng Horvitz–Thompson chưa được biện minh. Thống kê chi tiết được ghi rõ là trên mẫu 12.000; sự khác nhau giữa các nhóm có thể phản ánh cả chọn mẫu lẫn dữ liệu nguồn.
+Quy trình thu thập:
+- Gọi API OpenAlex có khóa, giới hạn tốc độ và phân trang bằng cursor.
+- Lưu nguyên văn từng trang phản hồi, kèm manifest ghi bộ lọc, seed, thời điểm và số trang.
+- Tính SHA-256 cho mọi tệp.
 
-Quy trình tách kho raw, interim và processed. Mỗi trang phản hồi được lưu bất biến và có SHA-256; manifest ghi bộ lọc, seed, thời điểm, số trang và tình trạng hoàn thành. Kiểm tra khôi phục so ID của các trang đã tải với API để phát hiện thay đổi rõ ràng, nhưng API không cung cấp ảnh chụp đóng băng nên không thể chứng minh toàn bộ mẫu ổn định theo thời gian. Gói đã hoàn thành không bị ghi đè. Các lần mở rộng lịch sử ở Phases sau ở thư mục độc lập, tránh làm sai provenance của mẫu phân tích ban đầu [8], [9].
+Kết quả: 123 trang được xác minh, 12.000 Work ID không trùng, và tệp raw khớp checksum [8]. Gói dữ liệu đã hoàn thành không bao giờ bị ghi đè. Mỗi lần thu thập sau được lưu ở thư mục riêng, để không làm sai nguồn gốc của mẫu ban đầu.
 
-## 4. Tiền xử lý và kỹ thuật dữ liệu
+### 3.4 Dữ liệu mở rộng cho học máy
 
-Phản hồi OpenAlex là JSON lồng nhau: `primary_topic`, danh sách `topics`, `authorships`, `institutions`, `countries_distinct`, `referenced_works`, OA và chỉ mục đảo của abstract. Mỗi Work ID chuẩn hóa thành một dòng ở bảng works; các quan hệ nhiều-nhiều nằm trong bảng `work_topics`, `authorships`, `work_institutions`, `work_countries`, `references`, `category_membership`. Bảng `population_year_counts` được tạo từ tổng hợp đã kiểm chứng, không suy ra bằng 12.000 bản ghi [10].
+Một số chủ đề có ít ví dụ huấn luyện, nên nhóm thu thêm có chủ đích 2.515 công trình giai đoạn 2020–2023 [9]. Tập này chỉ dùng để huấn luyện mô hình. Nó không được đưa vào số liệu xu hướng, trích dẫn, OA hay hợp tác, và không làm mẫu đại diện hơn cho tổng thể. Từ bản ghi trang đã xác minh, lệnh `openalex-verify-ml-expansion --restore-interim` dựng lại tệp trung gian, nhờ đó bước tích hợp dữ liệu chạy lại được và cho kết quả giống từng byte.
 
-Tiêu đề, DOI và tóm tắt thiếu được giữ null; abstract chỉ được dựng lại khi chỉ mục đảo hợp lệ. Mẫu Phase 2 có 2.558 tóm tắt, 2.678 FWCI, 2.902 thông tin tổ chức và 2.949 thông tin quốc gia không sẵn có; không thay FWCI thiếu bằng 0 [8]. Toàn bộ 2.678 preprint trong mẫu thiếu FWCI, nên so sánh theo FWCI loại trừ một kiểu công trình có hệ thống. Trích dẫn 0 được giữ như giá trị thật; ngoại lệ trích dẫn cao không bị xóa. Quốc gia là nơi liên kết cơ quan, không phải quốc tịch tác giả.
+### 3.5 Dữ liệu mới từ 2026
 
-Phân tách ML theo thời gian: huấn luyện 2020–2023, phát triển 2024, kiểm thử 2025 giữ kín đến khi mô hình đã đóng băng. Nhóm phiên bản ở cùng phía của phân tách để giảm rò rỉ do bài trùng/phiên bản. `TfidfVectorizer` được fit trong từng fold huấn luyện, không học từ 2024 hoặc 2025. Trước mỗi bước, manifest và checksum được đối chiếu; xuất bảng dùng định dạng Parquet có schema ổn định.
+Ngoài mẫu nghiên cứu cố định, website có một kho ứng dụng riêng cho các bài công bố từ 2026 trở đi:
+- Một bộ hẹn giờ kiểm tra hằng ngày và chạy đồng bộ khi dữ liệu đã cũ 14 ngày.
+- Mỗi lần chạy quét lại 14 ngày gần nhất để bắt các bài OpenAlex lập chỉ mục muộn, và kiểm tra lại bài bị rút hoặc ra khỏi phạm vi.
+- Chỉ mục mới chỉ được công bố khi cả lần chạy thành công.
 
-### 4.1 Từ bản ghi lồng nhau đến bảng có khóa rõ ràng
+Ngày 18/12/2026, kho có 315.731 công trình, phủ các bài công bố tới ngày 9/12/2026. Kho này không phải mẫu thống kê. Nó không được dùng cho RQ1–RQ6 hay cho tập kiểm thử 2025; nó chỉ giúp người dùng tìm bài mới.
 
-Tóm tắt OpenAlex lưu dưới dạng từ → danh sách vị trí. Bộ dựng lại kiểm tra cấu trúc, vị trí số nguyên hợp lệ và xung đột vị trí trước khi ghép theo thứ tự; trường thiếu vẫn null, cấu trúc hỏng được nêu trong kiểm toán chứ không thay bằng chuỗi giả. Work ID được chuẩn hóa sang dạng OpenAlex duy nhất. DOI được giữ dạng định danh chuẩn khi có, song DOI thiếu không loại bài. Bảng `works` chỉ có một hàng trên Work ID; bảng chủ đề, cơ quan, quốc gia và tham khảo dùng khóa ghép để ngăn phép nối vô tình nhân số bài. Khi tính số tổ chức hợp tác, số lượng cơ quan duy nhất theo Work ID được dùng thay vì số lần xuất hiện qua authorship.
+## 4. Tiền xử lý
 
-Với `references`, cạnh hướng đi từ bài dẫn đến bài được dẫn. Phần lớn đích nằm ngoài 12.000 bài mẫu; giữ những cạnh này là thiết yếu cho RQ5. Ngược lại, một danh sách tham khảo rỗng ở bản ghi API không thể chứng minh tác giả không có tham khảo; nó chỉ phản ánh tình trạng quan sát. `work_countries` mô tả địa lý liên kết, không được đổi thành quốc tịch tác giả. Các giá trị thiếu của tổ chức/quốc gia khiến trạng thái hợp tác của một số bài không xác định, không phải mặc định `False` [10].
+### 4.1 Tám bảng Parquet
 
-### 4.2 Chuỗi dữ liệu và chống rò rỉ trong ML
+Phản hồi OpenAlex là JSON lồng nhau. Nhóm chuẩn hóa thành tám bảng [10]:
+- `works`: mỗi Work ID một dòng.
+- Bảng quan hệ nhiều-nhiều: `work_topics`, `authorships`, `work_institutions`, `work_countries`, `references`, `category_membership`. Khóa ghép giúp phép nối không làm nhân số bài.
+- `population_year_counts`: lấy từ truy vấn tổng hợp đã xác minh, không suy ra từ mẫu.
 
-Một số biến dẫn xuất phục vụ EDA có công thức minh bạch. `log1p_citations = ln(1 + cited_by_count)` xác định cho số trích dẫn nguyên không âm, bao gồm 0. `zero_citation_flag` là `cited_by_count = 0`, không phải một mã thiếu dữ liệu. Tuổi công bố được tính tương đối với một ngày chốt quan sát chung nên không được trở thành số âm; ngày nguồn và ngày truy xuất cần được giữ trong manifest. `has_fwci` tách trường hợp không quan sát khỏi giá trị FWCI hợp lệ, không điền 0 cho chỗ trống. Số tác giả/cơ quan/quốc gia ở cấp Work ID được tính sau khi khử trùng khóa phù hợp; cờ hợp tác quốc tế chỉ xác định khi nguồn cung cấp đủ country affiliation. Các nhãn native và custom cùng được lưu nhưng có `analytical_layer` riêng, vì quy tắc lexical không có cùng độ bao phủ với taxonomy OpenAlex [10].
+Tóm tắt trong OpenAlex được lưu dưới dạng chỉ mục đảo (từ → vị trí). Chương trình dựng lại tóm tắt chỉ khi cấu trúc hợp lệ. Trường thiếu được giữ null, không thay bằng chuỗi giả.
 
-Tập huấn luyện bổ sung được ghép theo quy tắc Work ID và nhóm phiên bản, rồi cách ly train/dev/test. Trong suốt giai đoạn phát triển, tập 2025 chỉ được kiểm tra tính toàn vẹn cơ học; không dùng nhãn hay dự đoán để chọn đặc trưng, siêu tham số hoặc ngưỡng. Khi huấn luyện chéo, `Pipeline` khớp từ vựng và IDF trên fold train, sau đó biến đổi fold validation. Không được lấy mô tả topic, score chủ đề, Work ID, năm, OA hay trích dẫn làm đầu vào dự đoán. Tên lớp cuối cùng và ngưỡng open-set là cấu hình đóng băng; manifest model gắn checksum của bộ dữ liệu, catalogue và bundle [9].
+### 4.2 Dữ liệu thiếu
 
-## 5. Khám phá dữ liệu và phân tích thống kê
+| Bảng 2. Trường | Số bài thiếu trong mẫu 12.000 | Cách xử lý |
+|---|---:|---|
+| Tóm tắt | 2.558 | Giữ null; bài vẫn có trong phân tích không cần văn bản |
+| FWCI | 2.678 (toàn bộ preprint) | Không điền 0; so sánh FWCI chỉ trên bài có giá trị |
+| Tổ chức liên kết | 2.902 | Trạng thái hợp tác là "không xác định", không phải "không hợp tác" |
+| Quốc gia liên kết | 2.949 | Loại khỏi mẫu số khi tính tỷ lệ hợp tác quốc tế |
+
+Trích dẫn bằng 0 là giá trị thật, không phải dữ liệu thiếu. Các bài có trích dẫn rất cao không bị xóa. Quốc gia là nơi đặt cơ quan của tác giả, không phải quốc tịch.
+
+### 4.3 Biến dẫn xuất
+
+- `log1p_citations = ln(1 + cited_by_count)`: xác định được cả khi số trích dẫn bằng 0.
+- `zero_citation_flag`: đánh dấu bài có 0 trích dẫn.
+- `has_fwci`: tách bài không có FWCI khỏi bài có giá trị.
+- `international_collaboration`: chỉ xác định khi biết quốc gia liên kết.
+
+Số tác giả, cơ quan và quốc gia của mỗi bài được đếm sau khi bỏ trùng.
+
+### 4.4 Chống rò rỉ dữ liệu cho học máy
+
+Dữ liệu học máy chia theo thời gian:
+- **Huấn luyện:** 2020–2023.
+- **Phát triển:** 2024.
+- **Kiểm thử:** 2025.
+
+Các phiên bản của cùng một bài (ví dụ preprint và bản đăng tạp chí) được gom thành một nhóm và luôn nằm cùng một phía của phép chia. `TfidfVectorizer` chỉ học từ vựng trên phần huấn luyện của từng fold. Đầu vào của mô hình chỉ gồm tiêu đề và tóm tắt, không dùng năm, trích dẫn, OA, Work ID hay điểm chủ đề của OpenAlex. Trong suốt giai đoạn phát triển, tập 2025 chỉ được kiểm tra toàn vẹn bằng checksum; không ai đọc nhãn của nó.
+
+## 5. Kết quả phân tích
 
 ### 5.1 RQ1 — Xu hướng công bố
 
-Bảng 2 là số đếm toàn bộ khung chính không rút bài; không phải ước lượng từ mẫu. Giai đoạn 2020–2025, số quan sát tăng từ 125.506 lên 232.476; riêng 2025 tăng 30,10% so với 2024 trong ảnh chụp OpenAlex đã lưu [11]. Điều này mô tả số bản ghi OpenAlex trong khung, không chứng minh tốc độ sản xuất tri thức toàn cầu tương ứng. Khả năng lập chỉ mục hồi tố và thay đổi bộ phân loại chủ đề có thể làm thay đổi chuỗi sau này.
-
-| Bảng 2. Năm | Số công trình trong tổng thể chính | Tăng trưởng năm sau/năm trước |
+| Bảng 3. Năm | Số công trình trong tổng thể chính | Thay đổi so với năm trước |
 |---|---:|---:|
 | 2020 | 125.506 | — |
-| 2021 | 128.893 | 2,70% |
+| 2021 | 128.893 | +2,70% |
 | 2022 | 126.189 | −2,10% |
-| 2023 | 145.735 | 15,49% |
-| 2024 | 178.694 | 22,62% |
-| 2025 | 232.476 | 30,10% |
+| 2023 | 145.735 | +15,49% |
+| 2024 | 178.694 | +22,62% |
+| 2025 | 232.476 | +30,10% |
+
+Số công trình gần như đi ngang giai đoạn 2020–2022, rồi tăng mạnh từ 2023. Năm 2025 cao hơn 2024 là 30,10% [11]. Các con số mô tả số bản ghi OpenAlex trong khung đã định nghĩa. Chúng không đo toàn bộ sản lượng nghiên cứu AI thế giới, và có thể đổi nếu OpenAlex lập chỉ mục muộn hoặc sửa nhãn.
 
 ![Số công trình theo năm trong tổng thể AI/CV chính; dữ liệu tổng hợp OpenAlex.](../../reports/figures/phase4/rq1_population_counts.png)
 
-Chủ đề gốc OpenAlex, phân ngành và các nhãn từ quy tắc văn bản (LLM, RAG, đa phương thức) là các tầng đo khác nhau. Nhãn từ văn bản có thể chồng lắp, bỏ sót bài thiếu abstract và không thể đối chiếu số đếm như thể cùng phương pháp phân loại.
+Ở cấp chủ đề, các topic của OpenAlex chồng lắp nhau và không cộng lại thành tổng thể được. Các nhãn LLM, RAG và đa phương thức dựa trên từ khóa, nên bỏ sót các bài thiếu tóm tắt.
 
-![Xu hướng các chủ đề OpenAlex bản địa trong ảnh chụp tổng hợp riêng; chủ đề có thể chồng lắp và không được cộng thành tổng thể.](../../reports/figures/phase4/rq1_native_topic_trends.png)
-
-Chuỗi RQ1 tăng nhưng không đơn điệu: 2022 thấp hơn 2021 2,10%, rồi tăng rõ trong 2023–2025. “Đủ năm” ở 2025 không loại khả năng OpenAlex lập chỉ mục hồi tố hoặc sửa nhãn sau ngày truy xuất. Mọi đồ thị chủ đề bản địa là ảnh chụp riêng; nhãn custom từ văn bản không phải cùng thước đo. Tăng trưởng trong khung primary-subfield AI/CV cũng không thể ngoại suy sang tất cả công trình AI liên ngành [11].
+![Xu hướng các chủ đề OpenAlex; chủ đề có thể chồng lắp và không được cộng thành tổng thể.](../../reports/figures/phase4/rq1_native_topic_trends.png)
 
 ### 5.2 RQ2 — Trích dẫn
 
-Trên 12.000 công trình mẫu gốc, trung vị trích dẫn là 2, trung bình 11,24, phân vị 90 là 23 và tối đa 4.199; 37,75% có 0 trích dẫn [11]. Phân phối lệch phải mạnh, do vậy trung vị và phân phối theo năm hữu ích hơn việc chỉ so sánh trung bình. Tuổi bài và loại công trình giải thích một phần khác biệt quan sát; không suy luận chất lượng nghiên cứu từ trích dẫn thô. FWCI chỉ phân tích trên công trình có quan sát, đặc biệt không đại diện cho preprint trong mẫu.
+Trên mẫu 12.000 công trình [11]:
+- Trung vị trích dẫn là 2, trung bình 11,24.
+- Phân vị 90 là 23, giá trị lớn nhất 4.199.
+- 37,75% bài chưa có trích dẫn nào.
 
-![Phân phối trích dẫn của mẫu chi tiết 12.000 công trình, không phải tổng thể.](../../reports/figures/phase4/rq2_citation_distribution.png)
+Phân phối lệch phải mạnh, nên trung vị và phân vị phản ánh tình hình tốt hơn trung bình. Bài 2025 mới có vài tháng để được trích dẫn, còn bài 2020 có năm năm. Vì vậy số trích dẫn thô theo năm chủ yếu phản ánh tuổi của bài. FWCI thiếu ở toàn bộ 2.678 preprint, nên không so sánh FWCI giữa preprint và bài báo được.
 
-![Quan hệ giữa tuổi công bố và số trích dẫn quan sát trong mẫu 12.000; không đo chất lượng khoa học.](../../reports/figures/phase4/rq2_citation_age.png)
+![Phân phối trích dẫn của mẫu 12.000 công trình, không phải tổng thể.](../../reports/figures/phase4/rq2_citation_distribution.png)
 
-Giá trị cực đại 4.199 so với trung vị 2 cho thấy đuôi phân phối rất dài. Báo cáo giữ trung vị, phân vị và tỷ lệ 0 trích dẫn, không xóa ngoại lệ để làm “đẹp” dữ liệu. Bài 2025 có cửa sổ tích lũy ngắn hơn bài 2020; vì vậy trích dẫn thô theo năm không phản ánh chất lượng tương đối. Thiếu FWCI ở 2.678 bài, toàn bộ là preprint, khiến so sánh FWCI giữa preprint và article không thể thực hiện hợp lệ trong mẫu [8], [11].
+![Tuổi công bố và số trích dẫn trong mẫu 12.000; không đo chất lượng khoa học.](../../reports/figures/phase4/rq2_citation_age.png)
 
-### 5.3 RQ3 — Open Access và trích dẫn
+### 5.3 RQ3 — Truy cập mở và trích dẫn
 
-Mô hình nhị phân chưa điều chỉnh (`unadjusted_binary`) gộp mọi trạng thái OA: hệ số OA so với closed là β = −0,330 trên `ln(1 + citations)`. Mô hình chính (`adjusted_status_year`) tách sáu trạng thái OA, kiểm soát năm công bố, loại bài và primary subfield với sai số chuẩn HC3. Gold so với closed: β = +0,463; khoảng tin cậy 95% [+0,396; +0,531]. Green so với closed: β = +0,178; khoảng tin cậy 95% [+0,087; +0,269] [11]. Hệ số dương là *liên hệ có điều kiện trong mô hình log(1 + trích dẫn)*, không phải OA gây tăng trích dẫn hay tăng chất lượng. `100(exp(0,463) − 1) ≈ 58,9%` là chênh lệch trung bình hình học có điều kiện của **1 + trích dẫn** dưới giả định mô hình; không phải “58,9% trích dẫn thô nhiều hơn trên mỗi bài”.
+Biến phụ thuộc của hai mô hình hồi quy là `ln(1 + trích dẫn)`.
+- **Mô hình chưa điều chỉnh** gộp mọi dạng OA thành một biến nhị phân. Hệ số OA so với closed là β = −0,330.
+- **Mô hình chính** tách sáu trạng thái OA và kiểm soát năm, loại bài và phân ngành, với sai số chuẩn HC3.
+  - Gold so với closed: β = +0,463, khoảng tin cậy 95% [0,396; 0,531].
+  - Green so với closed: β = +0,178, khoảng tin cậy 95% [0,087; 0,269] [11].
 
-Nhóm Green gồm 3.559 công trình, trong đó 2.506 preprint; toàn bộ 2.678 preprint mẫu thiếu FWCI. Do thành phần nhóm khác nhau, không xem kết quả hai mô hình là “đảo dấu nhân quả”. Nhiễu chưa đo, lựa chọn xuất bản và đặc tả mô hình vẫn có thể ảnh hưởng kết quả.
+Hai mô hình cho dấu khác nhau vì chúng so sánh các nhóm khác nhau. Nhóm Green có 3.559 bài, trong đó 2.506 là preprint. Gộp mọi dạng OA lại thì che mất sự khác biệt về loại bài. Hệ số Gold +0,463 tương ứng chênh lệch khoảng 58,9% của *(1 + trích dẫn)* theo trung bình hình học, trong điều kiện mô hình. Con số này không có nghĩa bài Gold được trích dẫn nhiều hơn 58,9%, và không chứng minh OA làm tăng trích dẫn.
 
 ![Hệ số hồi quy OA đã điều chỉnh trên thang log(1 + trích dẫn), mẫu chi tiết.](../../reports/figures/phase4/rq3_adjusted_coefficients.png)
 
-Với `Y = ln(1 + cited_by_count)`, β Gold là khác biệt trung bình có điều kiện trên thang log sau điều chỉnh, không phải chênh lệch trích dẫn thô. HC3 xử lý phương sai không đồng nhất dưới giả định mô hình nhưng không sửa sai lệch chọn mẫu, sai phân loại OA hay nhiễu chưa đo. Hệ số nhị phân âm và Gold/Green dương không phải “đảo dấu nhân quả”: đối tượng so sánh và điều kiện hóa khác nhau. Green chứa 2.506 preprint, vì vậy việc gộp sáu trạng thái che đi thành phần loại công trình. Kết quả thích hợp để đặt giả thuyết, không để khuyên OA nhằm tăng trích dẫn [11].
-
 ### 5.4 RQ4 — Hợp tác
 
-Mạng hợp tác được dựng từ **đồng liên kết cơ quan trong mẫu**, không phải toàn mạng cộng tác AI/CV. Có 2.902 bài không có tổ chức và 2.949 bài không có quốc gia được quan sát; các trường hợp này không được mã hóa là “không hợp tác” [11]. Trong 7.970 bài đủ dữ liệu để xét hợp tác quốc tế, 1.979 có nhiều hơn một quốc gia liên kết (24,83%). Tỷ lệ này có điều kiện trên mẫu số đã biết, không đại diện cho 12.000 bài hay toàn dân số.
+Mạng hợp tác được dựng từ đồng liên kết cơ quan trong mẫu: hai quốc gia được nối với nhau khi cùng xuất hiện trên một bài. Có 2.902 bài không có thông tin tổ chức và 2.949 bài không có quốc gia. Những bài này không được tính là "không hợp tác". Trong 7.970 bài đủ thông tin, 1.979 bài (24,83%) có hơn một quốc gia liên kết [11]. Tỷ lệ này chỉ đúng trên 7.970 bài đó, không đại diện cho cả 12.000 bài hay cho tổng thể. Phân tích dùng cách đếm đầy đủ: mỗi quốc gia trên một bài được tính một lần, kèm một phép kiểm tra độ nhạy trên các bài có đủ thông tin. Cách đếm phân số không được tính.
 
-![Mạng đồng liên kết quốc gia của các công trình có thông tin trong mẫu chi tiết.](../../reports/figures/phase4/rq4_country_network.png)
+![Mạng đồng liên kết quốc gia trong mẫu chi tiết.](../../reports/figures/phase4/rq4_country_network.png)
 
-![Mức độ sẵn có của thông tin liên kết trong mẫu chi tiết; tỷ lệ hợp tác chỉ có nghĩa trên mẫu số đủ dữ liệu.](../../reports/figures/phase4/rq4_affiliation_coverage.png)
+![Mức sẵn có của thông tin liên kết; tỷ lệ hợp tác chỉ có nghĩa trên các bài đủ dữ liệu.](../../reports/figures/phase4/rq4_affiliation_coverage.png)
 
-Nút mạng là quốc gia liên kết và cạnh là cùng xuất hiện trên một công trình trong mẫu. Bài nhiều tổ chức có thể đóng góp nhiều quan hệ; độ lớn nút không đo số nhà khoa học hay dự án độc lập. Dữ liệu quốc gia thiếu ở gần một phần tư mẫu; tỷ lệ 1.979/7.970 chỉ dành cho bài đủ thông tin để phân loại trạng thái hợp tác. Quốc gia ít hiện diện không nhất thiết ít hợp tác vì khả năng thiếu liên kết có thể khác theo nguồn và loại công trình [11].
+### 5.5 RQ5 — Tài liệu tham khảo
 
-### 5.5 RQ5 — Bối cảnh tham khảo
+12.000 bài mẫu có 289.110 cạnh tham khảo, trỏ tới 207.102 công trình khác nhau. 7.529 bài có danh sách tham khảo; 4.471 bài có danh sách rỗng trong OpenAlex [7]. Để thử ý tưởng gợi ý tài liệu, nhóm lấy các công trình được bài trước 2023 trích dẫn làm tập ứng viên, rồi xem tập này phủ được bao nhiêu tài liệu tham khảo của các bài 2023.
 
-12.000 bài mẫu chứa 289.110 cạnh tham khảo duy nhất đến 207.102 Work ID được dẫn. 7.529 bài có danh sách tham khảo không rỗng; 4.471 danh sách quan sát được rỗng [7]. Độ phủ ứng viên lịch sử yếu: dùng mọi bài dẫn trước 2023, pool có ít nhất hai bài dẫn lịch sử đạt trung vị ID-overlap 12,1% trên 909 truy vấn năm 2023. Hệ truy xuất chẩn đoán giới hạn metadata đạt mean end-to-end Recall@20 2,53%; vì vậy **NO-GO** cho hệ gợi ý tài liệu trích dẫn là ML chính. Số ID được nhắc đến không đánh giá độ phù hợp của tài liệu chưa được dẫn.
+Kết quả:
+- Trên 909 bài 2023, trung vị phần trùng chỉ đạt 12,1%.
+- Một hệ truy hồi dựa trên metadata đạt Recall@20 trung bình 2,53%.
 
-Kiểm toán ban đầu yêu cầu bài dẫn lịch sử cũng đủ điều kiện làm truy vấn ML, cho trung vị overlap 10,0% ở ngưỡng hai bài dẫn. Nới sang mọi bài mẫu có cạnh hợp lệ giai đoạn 2020–2022 làm pool tăng từ 8.183 lên 12.019 ID và trung vị trên 909 truy vấn 2023 lên 12,1%; tỷ lệ không giao giảm từ 23,2% xuống 19,0% [7]. Đây là cải thiện nhỏ của **ID-overlap**, không phải Recall@20 hoặc độ phủ được xác thực về thời gian. Truy xuất metadata chỉ trả 973/1.000 ID chọn theo tần suất lịch sử, không tạo ra ID ngoài pool. Vì vậy quyết định NO-GO cho gợi ý trích dẫn làm nhiệm vụ ML chính vẫn có căn cứ.
+Vì vậy nhóm quyết định **NO-GO**: không chọn gợi ý tài liệu trích dẫn làm nhiệm vụ học máy chính. Đây là một kết quả có giá trị, không phải thất bại. Nó cho biết dữ liệu mẫu không đủ cho bài toán này.
 
-![Tăng trưởng pool lịch sử và ID-overlap 2023 theo phần mẫu bài dẫn; năm đánh giá không đóng góp cạnh vào pool.](../../reports/figures/phase5/pool_saturation_2023.png)
+![Tăng trưởng tập ứng viên lịch sử và mức trùng với tài liệu tham khảo của bài 2023.](../../reports/figures/phase5/pool_saturation_2023.png)
 
-### 5.6 RQ6 — Tính phù hợp của nhãn chủ đề
+### 5.6 RQ6 — Độ tin cậy của nhãn chủ đề
 
-14 lớp có 3.355 ví dụ huấn luyện đủ điều kiện; 681 ví dụ validation trong danh mục năm 2024 [12]. Các chủ đề gốc chồng lấp, nhất là cặp T10028/T10181. Thiếu abstract phụ thuộc chủ đề; với một số chủ đề đạt hơn 30% trong tập gốc 2020–2024. Việc nhãn OpenAlex và mô hình bất đồng không chứng minh mô hình sai hoặc đúng về mặt ngữ nghĩa. Không có kết quả đánh giá của hai người chấm độc lập; độ đúng của nhãn và ranh giới chủ đề còn mở.
+Nhóm chọn trước 14 chủ đề OpenAlex. Có 3.355 ví dụ huấn luyện đủ điều kiện và 681 ví dụ phát triển năm 2024 [12]. Ba phát hiện chính:
+- **Các chủ đề chồng lắp nhau**, rõ nhất là cặp Topic Modeling (T10028) và Natural Language Processing Techniques (T10181).
+- **Tỷ lệ thiếu tóm tắt khác nhau giữa các chủ đề**, có chủ đề trên 30%. Vì vậy số ví dụ của mỗi lớp sau khi lọc không phản ánh tỷ lệ của nó trong tổng thể.
+- **Mỗi bài chỉ có một primary topic**, nên các bài giao thoa bị ép vào một lớp.
 
-Điểm topic do OpenAlex sinh là tín hiệu phân loại nguồn, không phải mức độ đúng theo chuyên gia. Primary-topic ép bài giao thoa vào một lớp dù secondary topics mô tả thêm khía cạnh. Thiếu abstract theo chủ đề làm giảm tập đủ điều kiện ML không đồng đều, nên support sau lọc không phản ánh prevalence dân số. Cặp T10028/T10181 có nhầm lẫn hai chiều trong validation, tương thích với ranh giới mờ nhưng cần người chấm độc lập để khẳng định [12].
+Khi mô hình và OpenAlex bất đồng, ta không biết bên nào đúng. Muốn biết cần người chấm độc lập, mà việc này nằm ngoài phạm vi dự án.
 
-![Thiếu abstract theo chủ đề OpenAlex được chọn; tập gốc 2020–2024 và mẫu số theo từng lớp.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_abstract_missingness.png)
+![Tỷ lệ thiếu tóm tắt theo chủ đề OpenAlex được chọn.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_abstract_missingness.png)
 
-![Mức chồng lắp nhãn OpenAlex trong tập phân tích RQ6; không phải mức đồng thuận của chuyên gia.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_topic_cooccurrence.png)
+![Mức chồng lắp nhãn giữa các chủ đề OpenAlex; không phải mức đồng thuận của chuyên gia.](../../reports/research/4_rq6_topic_labels/label_audit/figures/rq6_topic_cooccurrence.png)
 
-## 6. Phương pháp học máy
+## 6. Mô hình phân loại chủ đề
 
-Bài toán: từ title và abstract, xếp hạng 14 primary-topic nhãn bạc OpenAlex đã đóng băng. Đầu vào không chứa citation, Work ID, năm, OA hoặc topic score. Dữ liệu lịch sử 2020–2023 gồm 7.002 bài đủ điều kiện; 3.355 bài thuộc 14 chủ đề. 2024 có 1.843 bài gốc đủ điều kiện để phát triển; 681 thuộc danh mục. 2025 có 2.318 bài đủ điều kiện nhưng **không được đọc cho việc chọn mô hình hay báo cáo này** [9].
+### 6.1 Bài toán
 
-Baseline gồm lớp chiếm đa số và khớp TF-IDF với mô tả chủ đề. Ba mô hình có giám sát là ComplementNB, Logistic Regression, Linear SVM. Tối ưu tham số bằng `StratifiedGroupKFold` ba fold trên lịch sử, nhóm phiên bản không tách đôi. Macro-F1 trung bình đều theo lớp; accuracy và F1 theo lớp được báo cáo cùng mẫu số. SVM dùng từ đơn/cặp từ TF-IDF, `min_df=2`, tối đa 50.000 đặc trưng, `sublinear_tf=True`, C=1.
+Đầu vào của mô hình là tiêu đề và tóm tắt. Đầu ra là ba chủ đề có điểm cao nhất trong 14 chủ đề (Phụ lục D). Nhãn đúng là primary topic do OpenAlex gán. Dữ liệu gồm:
+- **Huấn luyện:** 3.355 bài thuộc danh mục giai đoạn 2020–2023, trong đó 1.717 bài từ mẫu gốc và 1.638 bài từ tập mở rộng.
+- **Phát triển:** 681 bài năm 2024 thuộc danh mục, trong tổng số 1.843 bài 2024 đủ điều kiện.
+- **Kiểm thử:** 2.318 bài năm 2025 đủ điều kiện.
 
-Không có lớp OTHER chắc chắn trong danh mục chính. Điểm biên SVM cho phép từ chối/giảm mức tin tưởng dựa trên ngưỡng hiệu chỉnh 2024; điểm biên **không phải xác suất**. Mọi dự đoán đều yêu cầu xác nhận của người dùng. Bộ phiếu mù cho hai người chấm đã được chuẩn bị nhưng không có phiếu nào được nộp. Việc chấm người được rút khỏi phạm vi dự án ngày 20/11/2026, nên mọi chỉ số chỉ đo mức khớp với nhãn bạc.
+### 6.2 Các mô hình được so sánh
 
-### 6.1 Mục tiêu và phép đo
+Hai mô hình cơ sở cho mức sàn:
+- **Lớp đa số:** luôn đoán lớp phổ biến nhất.
+- **Khớp mô tả chủ đề:** so TF-IDF của bài với mô tả chủ đề, không cần học.
 
-Với văn bản `x` và nhãn chính OpenAlex `y` trong danh mục 14 chủ đề, bài toán closed-set tìm `f(x)` khớp `y`. Macro-F1 là trung bình F1 từng lớp để giảm sự thống trị của lớp lớn; accuracy là tỷ lệ khớp tổng thể. Với một lớp, `F1 = 2 × precision × recall / (precision + recall)` khi mẫu số xác định. Baseline lớp đa số cho ngưỡng tối thiểu; baseline mô tả topic cho mức khớp từ vựng không giám sát; ba mô hình được giám sát kiểm tra lợi ích nhãn bạc [9].
+Ba thuật toán có giám sát (Complement NB, Logistic Regression, Linear SVM) được huấn luyện trên dữ liệu gốc và trên dữ liệu mở rộng. Tham số được chọn bằng 3-fold `StratifiedGroupKFold` trên dữ liệu 2020–2023, giữ các nhóm phiên bản trong cùng fold:
+- NB thử `alpha` ∈ {0,5; 1; 2}.
+- LR và SVM thử `C` ∈ {0,3; 1; 3}.
 
-Trong 3.355 bài huấn luyện thuộc danh mục, 1.717 từ mẫu gốc và 1.638 từ mở rộng có chủ đích. Mở rộng chỉ ở năm lịch sử; cùng 681 bài phát triển 2024 dùng cho so sánh. Mức tăng điểm không chứng minh chọn mẫu bổ sung ngẫu nhiên sẽ cải thiện tương tự. `StratifiedGroupKFold` giữ nhóm phiên bản trong cùng fold; phân hoạch 2024 cho open-set tách calibration và evaluation theo nhóm, song các lựa chọn mô hình vẫn đã quan sát 2024, nên đây là đánh giá phát triển chứ không phải ngoại kiểm độc lập [9].
+Quy tắc chọn được khai báo trước: lấy mô hình có macro-F1 cao nhất trên 681 bài phát triển 2024. Mô hình được chọn là TF-IDF (từ đơn và cặp từ, `min_df=2`, tối đa 50.000 đặc trưng, `sublinear_tf`) kết hợp Linear SVM với `C=1`.
 
-### 6.2 Quy trình từ chối và xác nhận
+### 6.3 Quy tắc từ chối và xác nhận
 
-Bản thảo ngoài 14 lớp có thể bị ép vào lớp sai nếu chỉ dùng mô hình đóng. Chính sách open-set dùng điểm biên thô và ba trạng thái: gợi ý tương đối rõ, cần xác nhận, không có gợi ý đáng tin. Người dùng có thể duyệt thủ công. Nút xác nhận tách khỏi dự đoán và gắn với title–abstract hiện hành; thay nội dung hủy lựa chọn cũ. Trạng thái “confident” không phải xác suất đúng ngữ nghĩa. Bộ phân loại OTHER tường minh tốt hơn ở một số thước đo phát triển, nhưng chưa được chọn thay thế chính sách đóng băng [9].
+Bài ngoài 14 chủ đề sẽ bị ép vào một lớp sai nếu mô hình không được phép từ chối. Ngưỡng điểm lề được chọn trên 738 bài hiệu chỉnh năm 2024 để nhắm tỷ lệ chấp nhận nhầm ngoài danh mục không quá 20%. Mỗi gợi ý nhận một trong ba trạng thái:
+- `confident_suggestion`
+- `needs_user_confirmation`
+- `no_confident_match`
+
+Người dùng luôn phải tự chọn và xác nhận chủ đề. Khi người dùng sửa văn bản, xác nhận cũ bị xóa.
 
 ## 7. Kết quả thực nghiệm
 
-| Bảng 3. Phương pháp | Macro-F1 trên 681 bài 2024 | Accuracy |
+### 7.1 So sánh mô hình trên dữ liệu phát triển 2024
+
+| Bảng 4. Phương pháp | Macro-F1 trên 681 bài 2024 | Accuracy |
 |---|---:|---:|
 | Lớp đa số | 0,0248 | 0,2100 |
 | Khớp mô tả chủ đề | 0,5522 | 0,5742 |
-| ComplementNB, dữ liệu mở rộng | 0,8580 | 0,8532 |
+| Complement NB, dữ liệu mở rộng | 0,8580 | 0,8532 |
 | Logistic Regression, dữ liệu mở rộng | 0,8580 | 0,8649 |
-| Linear SVM, chỉ mẫu gốc lịch sử | 0,8506 | — |
-| Linear SVM, dữ liệu lịch sử mở rộng | **0,8808** | **0,8796** |
+| Linear SVM, chỉ dữ liệu gốc | 0,8506 | 0,8546 |
+| Linear SVM, dữ liệu mở rộng | **0,8808** | **0,8796** |
 
-Các giá trị thuộc cùng tập validation 681 bài trong danh mục, ngoại trừ đối chiếu mở rộng/chỉ-gốc dùng cùng tập 2024 nhưng hai tập huấn luyện khác nhau [9]. Khoảng bootstrap ghép cặp 500 lần cho hiệu macro-F1 SVM mở rộng trừ chỉ-gốc là [0,0084; 0,0527]; đây không phải độ bất định của nhãn bạc hay quá trình lấy mẫu tổng thể. 82/681 dự đoán SVM không trùng nhãn chính OpenAlex; 48/82 nhãn dự đoán xuất hiện ở chủ đề thứ cấp, một dấu hiệu mơ hồ chứ không xác nhận đúng.
+SVM vượt hai thuật toán còn lại với khoảng tin cậy bootstrap ghép cặp không chứa 0:
+- SVM − LR: [0,0042; 0,0419].
+- SVM − NB: [0,0051; 0,0408].
 
-![Đối chiếu mô hình trên tập phát triển 2024; nhãn mục tiêu do OpenAlex gán.](../../reports/figures/topic_model/model_comparison.png)
+Dữ liệu mở rộng cũng giúp SVM: chênh lệch so với chỉ dùng dữ liệu gốc có khoảng [0,0084; 0,0527] [9]. Các khoảng này chỉ phản ánh dao động trên 681 bài 2024. Chúng không tính sai số của nhãn bạc hay biến động khi thu thập dữ liệu mới.
 
-Đánh giá open-set phát triển chia theo nhóm phiên bản: 738 bài hiệu chỉnh và 1.105 bài kiểm tra nội bộ (408 trong danh mục, 697 ngoài). Ngưỡng biên cố định −0,22227267687798036 đặt để giới hạn chấp nhận nhầm ngoài danh mục ≤20% trên hiệu chỉnh. Trên nhóm kiểm tra nội bộ, chấp nhận đúng phạm vi 83,09%, chấp nhận nhầm ngoài danh mục **21,66%**, AUROC 0,8919, tỷ lệ chấp nhận đúng chủ đề / mọi bài đủ điều kiện **28,33%** [9]. Mục tiêu 20% không đạt trên đánh giá phát triển. Kết quả trên tập kiểm thử 2025 được trình bày ở mục 7.4.
+![So sánh mô hình trên tập phát triển 2024; nhãn mục tiêu do OpenAlex gán.](../../reports/figures/topic_model/model_comparison.png)
 
-### 7.1 Sai số theo lớp và ma trận nhầm lẫn
+### 7.2 Sai số theo lớp
 
-Macro-F1 0,8808 không bảo đảm đồng đều: T10181 có 36 bài validation và F1 0,7042; T10028 có 84 bài, F1 0,8000; T10331 có 22 bài, F1 0,8182 [9]. Những mẫu số nhỏ làm ước lượng theo lớp dao động mạnh. Trong 82/681 trường hợp không trùng nhãn chính, 48 nhãn dự đoán có mặt trong danh sách chủ đề phụ. Dấu hiệu này phù hợp với chồng lắp chủ đề, nhưng không thể chấm mô hình đúng chỉ vì nhãn phụ có mặt. Ma trận nhầm lẫn cũng có lỗi hướng hai chiều T10181↔T10028 (7 mỗi chiều), một cặp cần ưu tiên cho chấm ngữ nghĩa độc lập.
+Macro-F1 0,8808 không có nghĩa mọi lớp đều tốt như nhau. Ba lớp thấp nhất:
+- Natural Language Processing Techniques: 36 bài, F1 0,704.
+- Topic Modeling: 84 bài, F1 0,800.
+- Video Surveillance and Tracking Methods: 22 bài, F1 0,818.
 
-![Ma trận nhầm lẫn Linear SVM trên 681 bài trong danh mục năm 2024; hàng/cột theo nhãn bạc OpenAlex.](../../reports/figures/topic_model/confusion.png)
+Cặp NLP–Topic Modeling nhầm lẫn theo cả hai chiều (7 bài mỗi chiều). Trong 82 bài mô hình đoán khác OpenAlex, có 48 bài mà nhãn mô hình đoán nằm trong danh sách chủ đề phụ của bài. Điều này gợi ý ranh giới chủ đề mờ, nhưng không chứng minh mô hình đúng.
 
-![F1 theo lớp của mô hình SVM trên tập phát triển 2024; các lớp hỗ trợ nhỏ cần đọc thận trọng.](../../reports/figures/topic_model/per_class_f1.png)
+![Ma trận nhầm lẫn của Linear SVM trên 681 bài năm 2024.](../../reports/figures/topic_model/confusion.png)
 
-### 7.2 Mở rộng dữ liệu và bất định
+![F1 theo lớp của SVM trên tập phát triển 2024; các lớp ít bài cần đọc thận trọng.](../../reports/figures/topic_model/per_class_f1.png)
 
-SVM chỉ mẫu lịch sử gốc đạt macro-F1 0,8506, SVM huấn luyện trên tập mở rộng đạt 0,8808, chênh 0,0302 trên **cùng** 681 bài phát triển. So sánh cố định C=1 cho 0,8501 so với 0,8808, cô lập thay đổi tập huấn luyện tốt hơn so với đối chiếu có tuning riêng. Khoảng bootstrap ghép cặp 500 lần [0,0084; 0,0527] cho hiệu chênh không tính sai số nhãn bạc, sai số lấy mẫu API hay biến động do đợt thu thập mới. Trên đường học, thêm 548 bài đưa điểm lên 0,8773, thêm 1.090 bài lại còn 0,8708, rồi toàn bộ 1.638 đạt 0,8808; do đó không thể khẳng định mỗi lô mở rộng đều giúp [9].
+### 7.3 Từ chối bài ngoài danh mục (open-set)
 
-### 7.3 Phân tích open-set
+Ngưỡng được cố định sau khi chọn trên 738 bài hiệu chỉnh, rồi áp dụng cho 1.105 bài đánh giá năm 2024 (408 bài trong danh mục, 697 bài ngoài) [9]:
+- Mô hình chấp nhận 83,09% bài trong danh mục.
+- Mô hình chấp nhận nhầm **21,66%** bài ngoài danh mục, vượt mục tiêu 20%.
+- AUROC đạt 0,8919. AUROC đo khả năng xếp hạng bài trong và ngoài danh mục qua mọi ngưỡng; nó không bảo đảm ngưỡng đang dùng là an toàn.
 
-Ngưỡng được chọn từ 738 bài calibration để nhắm tỷ lệ nhận nhầm ngoài danh mục không quá 20%. Khi áp dụng cố định cho 1.105 bài đánh giá nội bộ, kết quả 21,66% vượt mục tiêu; khoảng bootstrap xấp xỉ [18,8%; 24,6%] chứa cả vùng trên mức mục tiêu. AUROC 0,8919 mô tả khả năng xếp hạng trong/ngoài danh mục qua mọi ngưỡng, không bảo đảm ngưỡng thực tế an toàn. Tỷ lệ 28,33% là số bài được chấp nhận **và** gán đúng nhãn bạc chia cho toàn bộ 1.105 bài, không phải accuracy trên các bài đã chấp nhận. Bộ OTHER dùng Logistic Regression có một số chỉ số tốt hơn nhưng là phân tích thăm dò, không làm thay đổi bundle đã đóng băng. Mô hình được giữ ở chế độ hỗ trợ có xác nhận [9].
+Một bộ phân loại có lớp OTHER tường minh cho tỷ lệ chấp nhận nhầm thấp hơn (17,5%). Nhưng nó chỉ được thử sau khi quy tắc chọn đã đóng băng, nên đổi sang nó lúc này là chọn mô hình sau khi đã xem kết quả. Nhóm giữ mô hình đã chọn và ghi nhận đây là hướng cải tiến.
 
-![Đường ROC open-set trên dữ liệu phát triển 2024; kết quả kiểm thử 2025 ở mục 7.4.](../../reports/figures/topic_model/open_set_roc.png)
+![Đường ROC open-set trên dữ liệu phát triển 2024.](../../reports/figures/topic_model/open_set_roc.png)
 
-### 7.4 Kiểm thử thời gian 2025 (chạy một lần)
+### 7.4 Kiểm thử theo thời gian trên dữ liệu 2025 (chạy một lần)
 
-Giao thức đóng băng ban đầu chỉ cho mở tập 2025 sau khi hai người chấm độc lập ký duyệt. Không có phiếu chấm nào được nộp, và việc chấm người đã được rút khỏi phạm vi dự án. Vì vậy, một văn bản sửa đổi giao thức (`config/final_test_2025_amendment.yaml`) ghi lại quyết định mở tập 2025 mà không cần chữ ký người chấm. Mô hình, danh sách lớp, ngưỡng, mẫu số và các chỉ số đều giữ nguyên. Lịch sử git cho thấy mô hình và giao thức đã được commit ngày 01/11/2026, trước khi bảng 2025 được đưa lên kho ngày 04/11/2026. Lệnh `openalex-final-test` kiểm tra mã băm và các cột không chứa nhãn, ghi biên nhận vào registry, rồi mới đọc nhãn. Registry chặn mọi lần chạy thứ hai [9].
+Giao thức ban đầu chỉ cho mở tập 2025 sau khi hai người chấm độc lập ký duyệt. Không có phiếu chấm nào được nộp, và việc chấm người được rút khỏi phạm vi. Một văn bản sửa đổi giao thức (`config/final_test_2025_amendment.yaml`) ghi lại quyết định mở tập 2025 mà không đổi mô hình, danh sách lớp, ngưỡng hay mẫu số. Lịch sử git cho thấy mô hình được commit ngày 01/11/2026, trước khi bảng 2025 được đưa lên kho ngày 04/11/2026. Lệnh `openalex-final-test` kiểm tra checksum, ghi biên nhận vào registry rồi mới đọc nhãn. Registry chặn mọi lần chạy thứ hai [9].
 
-| Bảng 4. Chỉ số | Phát triển 2024 | Kiểm thử 2025 (một lần) |
+| Bảng 5. Chỉ số | Phát triển 2024 | Kiểm thử 2025 (một lần) |
 |---|---:|---:|
-| Số bài trong danh mục (closed-set) | 681 | 831 |
+| Số bài trong danh mục | 681 | 831 |
 | Macro-F1 | 0,8808 | 0,8698 [0,8440; 0,8931] |
 | Accuracy | 0,8796 | 0,8736 |
 | Số bài open-set (trong / ngoài) | 1.105 (408 / 697) | 2.318 (831 / 1.487) |
-| Chấp nhận đúng phạm vi | 83,09% | 79,54% |
-| Chấp nhận nhầm ngoài danh mục (mục tiêu ≤20%) | 21,66% | 20,98% [19,27%; 22,91%] |
+| Chấp nhận bài trong danh mục | 83,09% | 79,54% |
+| Chấp nhận nhầm bài ngoài danh mục (mục tiêu ≤20%) | 21,66% | 20,98% [19,27%; 22,91%] |
 | AUROC trong/ngoài danh mục | 0,8919 | 0,8781 |
-| Chấp nhận và đúng / mọi bài đủ điều kiện | 28,33% | 27,05% |
 | Đúng / mọi gợi ý được chấp nhận | 63,88% | 64,44% |
 | Đúng / gợi ý được chấp nhận cho bài trong danh mục | 92,33% | 94,86% |
+| Chấp nhận và đúng / mọi bài đủ điều kiện | 28,33% | 27,05% |
 
-Khoảng trong ngoặc là bootstrap 500 lần. Macro-F1 năm 2024 nằm trong khoảng tin cậy của năm 2025. Như vậy không có bằng chứng suy giảm đáng kể sau một năm, và con số phát triển không chỉ là hệ quả của việc chọn mô hình. Mục tiêu open-set vẫn chưa đạt về ước lượng điểm, dù khoảng tin cậy có chứa mức 20%. Khoảng 64% bài 2025 đủ điều kiện nằm ngoài 14 chủ đề. Vì thế tỷ lệ đặt đúng trên toàn bộ chỉ đạt 27%. Trong 973 gợi ý được chấp nhận, 627 gợi ý (64,44%) khớp nhãn bạc; 312 gợi ý là bài ngoài danh mục bị nhận nhầm. Nếu chỉ tính 661 bài đã biết thuộc danh mục thì tỷ lệ đúng là 94,86%. Với một bản thảo chưa biết chủ đề, con số nên dùng là khoảng 64%.
+Khoảng trong ngoặc là bootstrap 500 lần. Macro-F1 năm 2024 nằm trong khoảng tin cậy của năm 2025. Như vậy không có bằng chứng mô hình kém đi đáng kể sau một năm, và con số 2024 không chỉ là hệ quả của việc chọn mô hình. Tỷ lệ chấp nhận nhầm vẫn hơi trên 20%, dù khoảng tin cậy có chứa 20%.
 
-Theo từng lớp, Domain Adaptation and Few-Shot Learning giảm mạnh nhất (F1 0,841 → 0,716), còn Speech Recognition and Synthesis tăng nhiều nhất (0,870 → 0,939). Nhiều lớp có dưới 40 bài, nên biến động theo lớp còn nhiễu. Các kết quả này vẫn là mức khớp với nhãn bạc OpenAlex, không phải độ đúng ngữ nghĩa do chuyên gia xác lập. Không được dùng tập 2025 để chỉnh mô hình hay ngưỡng rồi báo cáo lại.
+Thay đổi theo lớp:
+- Giảm mạnh nhất: Domain Adaptation and Few-Shot Learning (F1 0,841 → 0,716).
+- Tăng mạnh nhất: Speech Recognition and Synthesis (0,870 → 0,939).
 
-## 8. Thiết kế và triển khai hệ thống
+Nhiều lớp có dưới 40 bài, nên các thay đổi theo lớp còn nhiễu.
 
-Giao diện dùng Streamlit và Plotly trên dữ liệu cục bộ đã được xác minh. Lớp `ResearchData` cung cấp tổng quan, xu hướng, Topic Brief, tìm kiếm 12.000 giấy tờ và thống kê OA/trích dẫn/hợp tác. Sáu trang: Home, Research Landscape, Topic Explorer, Classify My Research, Paper Explorer, Methodology & Model Evaluation. Topic Explorer duyệt trực tiếp qua dữ liệu, không tải mô hình. Chỉ trang phân loại mới nạp bundle SVM có kiểm tra checksum, giới hạn input và trả top ba nhãn cùng trạng thái `confident_suggestion`, `needs_user_confirmation` hoặc `no_confident_match`. Chọn chủ đề là hành động riêng của người dùng, lưu trong phiên web chứ không sửa nguồn OpenAlex.
+### 7.5 Đọc ba con số 64%, 95% và 27% thế nào
 
-Mô hình `joblib` chỉ được tải từ gói đáng tin cậy đã được đối chiếu manifest; checksum không biến một pickle không tin cậy thành an toàn. Tên bài từ OpenAlex được hiển thị dưới dạng văn bản, không chèn HTML thô. Ứng dụng không gửi API trong vận hành thông thường. Kiểm thử 2025 dùng cổng kiểm tra văn bản sửa đổi giao thức cộng một registry tạo độc quyền để chỉ chạy một lần; registry chỉ là biện pháp kỹ thuật tại một máy, không thay thế quản trị dự án hoặc ngăn clone khác.
+Ba con số trả lời ba câu hỏi khác nhau, cùng trên 2.318 bài 2025:
+- **64%** là tỷ lệ đúng trong 973 gợi ý mô hình chấp nhận (627 gợi ý đúng). 312 gợi ý còn lại là bài ngoài danh mục bị nhận nhầm. Với một bản thảo chưa biết chủ đề, đây là con số nên dùng. Trang Classify hiển thị con số này ngay dưới các gợi ý.
+- **95%** là tỷ lệ đúng khi chỉ tính 661 bài đã biết thuộc một trong 14 chủ đề.
+- **27%** là tỷ lệ bài vừa được chấp nhận vừa được gán đúng, trên toàn bộ bài đủ điều kiện. Con số thấp vì khoảng 64% bài 2025 nằm ngoài 14 chủ đề.
 
-### 8.1 Hợp đồng dữ liệu và đường đi của một yêu cầu
+## 8. Hệ thống web
 
-Nguồn của Research Landscape là gói chỉ đọc gồm bảng tổng thể, thống kê mẫu gốc và hình đã xác minh. Topic Explorer dùng catalogue 14 chủ đề cùng Topic Brief chuẩn bị trước; Paper Explorer lập chỉ mục **chỉ** 12.000 bài mẫu, có phân trang và lọc. Lượt phân loại khác: sau kiểm tra độ dài và văn bản, service tải bundle trusted, tạo top ba với điểm biên, gắn trạng thái open-set, cho phép chọn thủ công và chỉ sau đó mở Topic Brief. Sửa input hủy dự đoán/xác nhận liên quan để tránh hiển thị kết quả cũ như hiện hành. Giao diện không tự điền nhãn vào dữ liệu nghiên cứu và không dùng bản thảo người dùng để huấn luyện lại.
+### 8.1 Bảy trang
 
-### 8.2 Kiến trúc triển khai và an toàn
+| Bảng 6. Trang | Chức năng | Dữ liệu dùng |
+|---|---|---|
+| Home | Ví dụ đề tài khóa luận và tổng quan lĩnh vực | Số đếm tổng thể |
+| Research Landscape | Sáu tab RQ1–RQ6 với biểu đồ và bảng | Gói phân tích đã xác minh |
+| Topic Explorer | Mô tả 14 chủ đề, xu hướng, chủ đề gần nhau, so sánh hai chủ đề | Danh mục chủ đề và Topic Brief |
+| Paper Explorer | Tìm bài theo từ khóa, năm, chủ đề, loại, OA; lưu bài | Mẫu 12.000 bài và kho đồng bộ từ 2026 |
+| Classify My Research | Gợi ý 3 chủ đề cho bản thảo; tìm bài có văn bản tương tự | Mô hình SVM và chỉ mục TF-IDF |
+| Reading List | Danh sách bài đã lưu, xóa bài, tải CSV | Tệp lưu trên máy |
+| Methodology & Model Evaluation | Phương pháp, kết quả mô hình, tải báo cáo | Kết quả đã công bố |
 
-Thiết kế chạy cục bộ trên Ubuntu: trình duyệt → Streamlit → lớp truy vấn dữ liệu/serving model → gói dữ liệu và model đã có manifest. Không có dịch vụ OpenAlex trực tuyến trong đường đi suy luận; việc lấy dữ liệu là một quy trình tách biệt. Bundle pickle/joblib chỉ được tải từ nguồn do nhóm kiểm soát; SHA-256 bảo vệ tính toàn vẹn với manifest đáng tin nhưng không bảo vệ khỏi mã độc nếu cả bundle và manifest đều từ nguồn không tin. Kho GitHub không chứa raw abstract hoặc model nhị phân. Bản clone sạch cần được cấp riêng các artifact hợp lệ và xác minh checksum; vì vậy khả năng chạy demo cục bộ khác với khả năng triển khai công khai.
+Website dùng Streamlit và Plotly, chạy cục bộ và không gọi OpenAlex khi người dùng duyệt. Giao diện dùng nền sáng để dễ đọc khi chiếu.
 
-![Ảnh chụp Chrome thật của trang chủ Streamlit trong môi trường cục bộ; số liệu trên giao diện lấy từ gói phân tích đã xác minh.](../presentation/figures/home_chrome.png)
+### 8.2 Một lượt sử dụng mẫu
 
-![Ảnh chụp Chrome thật sau khi người dùng chọn thủ công và xác nhận Topic Brief; bản thảo trong ảnh là ví dụ trình diễn, không phải dữ liệu kiểm thử 2025.](../presentation/figures/classify_confirmed_chrome.png)
+Một sinh viên chọn đề tài khóa luận về **phân đoạn khối u não trên ảnh MRI**:
+1. Trang Home có nút mở ví dụ này, dẫn tới chủ đề Medical Image Segmentation Techniques trong Topic Explorer.
+2. Nút *Find papers on this topic* mở Paper Explorer với chủ đề đã chọn sẵn: 466 bài trong mẫu. Gõ thêm từ khóa `MRI` thì còn 29 bài.
+3. Sinh viên lưu ba bài. Danh sách đọc được ghi vào một tệp trên máy nên vẫn còn sau khi tải lại trang hoặc khởi động lại máy, và có thể tải về dạng CSV.
+4. Khi đã có bản thảo, sinh viên dán tiêu đề và tóm tắt vào Classify My Research để nhận ba gợi ý, rồi tự chọn và xác nhận chủ đề.
 
-## 9. Kiểm thử và đánh giá hệ thống
+![Trang Home: ví dụ đề tài và tổng quan lĩnh vực.](../presentation/figures/home_chrome.png)
 
-Các bài kiểm thử ngoại tuyến kiểm tra API, chuẩn hóa, tính toàn vẹn bảng, phương pháp, huấn luyện và phần web. Kiểm tra UI dùng Streamlit AppTest cho Home; kiểm tra service yêu cầu xác nhận và duyệt Topic Brief không nạp mô hình. Gói web và model được verifier đọc trước khi chạy; tài liệu triển khai chứa lệnh khởi chạy và kiểm tra HTTP health. Kết quả chạy cuối, phiên bản phụ thuộc và giới hạn thử nghiệm được ghi tại `reports/FINALIZATION_P4_TESTING_REPORT.md`; không khẳng định có người dùng tham gia thử nghiệm nếu chưa có dữ liệu thực.
+![Topic Explorer mở chủ đề Medical Image Segmentation Techniques: mô tả, số bài trong mẫu và xu hướng.](../presentation/figures/thesis_topic_home_chrome.png)
 
-### 9.1 Phạm vi kiểm thử và chứng cứ hồi quy
+![Paper Explorer lọc theo chủ đề và từ khóa MRI: 29 bài, ba bài đã lưu.](../presentation/figures/papers_mri_chrome.png)
 
-Các bài kiểm thử đơn vị kiểm tra chuẩn hóa ID, bộ lọc, nhóm phiên bản, chỉ số và các hợp đồng UI. Kiểm thử tích hợp dùng artifact cục bộ có checksum để phát hiện sai khác giữa đường đi phân tích và đường đi giao diện. Browser E2E dùng Chrome/Playwright truy cập Streamlit thật, kiểm tra dự đoán → top ba → chọn thủ công → xác nhận → Topic Brief, thay đổi input, các trang nghiên cứu, tải báo cáo và trạng thái không kết quả. Ảnh chụp ở desktop/laptop/tablet/mobile là bằng chứng bố cục, không thay thế đánh giá khả dụng của người thật. CI tải các artifact Git LFS và chạy kiểm thử ngoại tuyến, nhưng không chạy browser E2E và không gọi OpenAlex, nên kết quả CI không phải chứng nhận chạy end-to-end đầy đủ.
+![Reading List với ba bài đã lưu và nút tải CSV.](../presentation/figures/reading_list_chrome.png)
 
-Kiểm toán độc lập đã phát hiện lỗi xác nhận chủ đề vì UI đọc khóa tên không có trong hợp đồng topic, gợi ý cũ vẫn có thể xuất hiện sau khi đổi input, liên kết báo cáo tương đối sai, và phần Methodology quá ngắn. Bản sửa thay bằng trường `official_name`, fingerprint nội dung, nút tải DOCX/PDF và nội dung RQ1–RQ6 có provenance. Mỗi lỗi có kiểm thử hồi quy tương ứng; bảng trạng thái và kết quả chạy thực tế nằm trong báo cáo khắc phục Phase 4.1. Chưa có khảo sát người dùng hoặc đánh giá hai người chấm, nên bài kiểm thử kỹ thuật không được gọi là thẩm định khoa học.
+![Classify My Research: ba gợi ý cho bản thảo về phân đoạn u não trên MRI, kèm độ đúng đã kiểm thử trên dữ liệu 2025.](../presentation/figures/classify_example_chrome.png)
+
+### 8.3 Cập nhật dữ liệu và mô hình
+
+Dữ liệu bài mới từ 2026 được đồng bộ theo lịch 14 ngày (mục 3.5). Ngoài ra, từ ngày 15 của tháng 1, 4, 7 và 10, một quy trình huấn luyện lại mô hình với dữ liệu mới nhất. Mô hình mới chỉ được đánh giá trên quý gần nhất, một quý mà nó chưa từng thấy. Nó chỉ được đưa vào dùng khi qua mọi cổng kiểm tra:
+- macro-F1 không thấp hơn mô hình hiện tại quá 0,02;
+- tỷ lệ chấp nhận nhầm ngoài danh mục không quá 25%;
+- và các điều kiện khác ghi trong tài liệu dự án.
+
+Nếu không qua, mô hình đang dùng được giữ nguyên. Mô hình đóng băng `topic_placement_v2` luôn được giữ làm phương án dự phòng. Kết quả nghiên cứu và tập kiểm thử 2025 không bao giờ bị thay đổi bởi các quy trình này.
+
+### 8.4 Kiến trúc và an toàn
+
+Luồng xử lý: trình duyệt → Streamlit → lớp truy vấn dữ liệu và mô hình → gói dữ liệu và mô hình có manifest. Mã nguồn, dữ liệu đã xác minh và mô hình được công khai trên GitHub qua Git LFS. Chỉ mục tìm bài được dựng lại trên máy bằng một lệnh.
+
+Tệp mô hình `joblib` chỉ nên tải từ kho của nhóm, vì giải tuần tự hóa có thể chạy mã. Checksum bảo vệ tính toàn vẹn của tệp, nhưng không biến một tệp không tin cậy thành an toàn. Tiêu đề bài được hiển thị dạng văn bản thuần, không chèn HTML. Bản thảo người dùng nhập không được lưu lại và không dùng để huấn luyện.
+
+## 9. Kiểm thử và tái lập
+
+### 9.1 Kiểm thử tự động
+
+- **Kiểm thử đơn vị và tích hợp** (427 bài kiểm thử) kiểm tra:
+  - chuẩn hóa ID và bộ lọc;
+  - nhóm phiên bản và chỉ số;
+  - sự khớp giữa số liệu trong báo cáo và tệp kết quả;
+  - hợp đồng dữ liệu của website.
+- **Kiểm thử trên trình duyệt** (11 bài) dùng Chrome thật với một máy chủ Streamlit riêng, và kiểm tra:
+  - luồng chủ đề → tìm bài → lưu 3 bài → tải CSV;
+  - danh sách đọc còn sau khi tải lại trang;
+  - xác nhận chủ đề và việc xóa gợi ý cũ khi sửa văn bản;
+  - màn hình điện thoại và thao tác chỉ bằng bàn phím.
+- **CI trên GitHub** chạy ba job (Python 3.11, Python 3.12 và trình duyệt) ở mỗi lần đẩy code.
+
+Đây là kiểm thử kỹ thuật, không thay thế khảo sát người dùng thật.
+
+### 9.2 Tái lập
+
+Mỗi bước có lệnh kiểm tra riêng. Các lệnh này đối chiếu checksum của:
+- trang raw;
+- tám bảng Parquet;
+- các tệp kết quả phân tích;
+- gói dữ liệu web;
+- mô hình;
+- biên nhận chạy một lần của kiểm thử 2025.
+
+Lệnh `openalex-check-setup` kiểm tra liên kết, tệp Git LFS và chỉ mục tìm bài, rồi in lệnh sửa cho từng lỗi. Kho dùng `* -text` trong `.gitattributes` để Git trên Windows không đổi ký tự xuống dòng, vì đổi ký tự xuống dòng sẽ làm sai checksum. Trên Windows, dự án chạy qua WSL 2.
 
 ## 10. Thảo luận và hạn chế
 
-Thiết kế lấy mẫu qua API không bảo đảm xác suất chọn. Thiếu abstract làm giới hạn cả phân loại từ ngữ và phân tích nhãn; thiếu FWCI ở tất cả preprint làm so sánh chỉ dựa vào subset. DOI/affiliation thiếu, độ tuổi bài, thay đổi OpenAlex và chủ đề chồng lắp khiến kết luận chỉ mang tính mô tả. Mô hình mục tiêu là sự tương hợp với nhãn bạc, không phải tri thức chủ đề do chuyên gia xác lập. Tỷ lệ chấp nhận nhầm ngoài danh mục 21,66% là rủi ro sử dụng quan trọng; ứng dụng phải hiển thị sự dè dặt. Phân tích OA là quan sát, không nhận dạng tác động nhân quả. Website cục bộ có giá trị giáo dục và hỗ trợ khám phá, chưa có chứng cứ sử dụng thực tế rộng rãi hay khả năng vận hành công khai; dữ liệu và model đã có trên Git LFS nhưng quyền tái phân phối abstract chưa được thẩm định.
+**Về dữ liệu.**
+- Mẫu lấy qua API không bảo đảm xác suất chọn.
+- Thiếu tóm tắt làm giảm dữ liệu cho cả phân tích nhãn lẫn mô hình.
+- Thiếu FWCI ở mọi preprint khiến so sánh FWCI chỉ dựa trên một phần mẫu.
+- OpenAlex thay đổi theo thời gian, nên mọi con số là ảnh chụp tại thời điểm thu thập.
 
-Tập 2025 đã được dùng đúng một lần theo văn bản sửa đổi giao thức, sau khi việc chấm người được rút khỏi phạm vi. Bằng chứng rằng mô hình đã đóng băng từ trước đến từ lịch sử git, không từ một kiểm toán độc lập. Mô hình cuối hiện tại là bundle lịch sử 2020–2023; không âm thầm thay bằng mô hình được fit thêm 2024. Registry cục bộ không thể ngăn một clone khác chạy lại, và mọi thay đổi mô hình sau này cần một năm đánh giá mới.
+**Về suy luận.** Phân tích OA là nghiên cứu quan sát, không xác định được tác động nhân quả. Tỷ lệ hợp tác chỉ có nghĩa trên các bài đủ thông tin liên kết.
 
-### 10.1 Giá trị thực tiễn so với giới hạn chứng cứ
+**Về mô hình.**
+- Mô hình đo mức khớp với nhãn bạc của OpenAlex, không phải tri thức chủ đề do chuyên gia xác lập.
+- Tỷ lệ chấp nhận nhầm ngoài danh mục khoảng 21% là rủi ro chính, nên mọi gợi ý phải được người dùng xác nhận.
+- Bằng chứng mô hình đã đóng băng trước kiểm thử 2025 đến từ lịch sử git, không từ một kiểm toán độc lập.
+- Mọi thay đổi mô hình về sau cần một khoảng thời gian đánh giá mới, vì tập 2025 đã được dùng.
 
-Giá trị rõ nhất là cung cấp một chuỗi bằng chứng minh bạch: người dùng thấy số đếm tổng thể khác với bối cảnh mẫu, đọc các nghiên cứu có thật, nhận gợi ý chủ đề nhưng có quyền từ chối. Kết quả ML năm 2024 và 2025 cho thấy khả năng tái tạo nhãn OpenAlex trong phạm vi 14 chủ đề ổn định qua một năm, không chứng minh bản thảo mới được đặt đúng theo chuyên gia. Chưa có đo lường thời gian người dùng tiết kiệm, mức hài lòng, sai lệch theo ngôn ngữ, hoặc mức phù hợp của Topic Brief với nhu cầu thật. Việc mở rộng sang triển khai công khai đòi xem xét quyền chia sẻ artifact, bảo mật lưu trữ bản thảo nhập, và quy trình phân phối model/dữ liệu; không nên suy ra các thuộc tính đó từ demo cục bộ.
+**Về sản phẩm.**
+- Website chưa được đánh giá với người dùng thật: chưa đo thời gian tiết kiệm, mức hài lòng hay mức phù hợp của Topic Brief.
+- Quyền tái phân phối tóm tắt từ OpenAlex chưa được thẩm định cho việc triển khai công khai.
 
-### 10.2 Công việc khoa học còn mở
-
-Đánh giá ngữ nghĩa bởi người chấm độc lập không thuộc phạm vi dự án; khẳng định độ đúng theo chuyên gia sẽ là một nghiên cứu riêng. Cải thiện chính sách từ chối ngoài danh mục, chẳng hạn bằng một lớp OTHER tường minh, cần giao thức mới và một năm đánh giá mới, vì tập 2025 đã được sử dụng. Một phân tích nhạy cảm về thay đổi taxonomy, thiếu abstract và tách loại công trình sẽ làm rõ hơn độ bền của kết quả. Đối với OA, muốn suy luận nhân quả cần thiết kế bổ sung ngoài phạm vi dự án quan sát hiện tại.
+**Hướng tiếp theo.**
+- Thử lớp OTHER tường minh theo một giao thức mới, đánh giá trên một năm mới.
+- Phân tích độ nhạy theo thay đổi phân loại chủ đề và theo loại công trình.
+- Nếu muốn khẳng định độ đúng ngữ nghĩa, cần một nghiên cứu riêng có người chấm độc lập.
 
 ## 11. Kết luận
 
-Dự án hoàn tất một chuỗi nghiên cứu Khoa học dữ liệu có phân định dân số–mẫu, kiểm tra nguồn và báo cáo phương pháp. Dữ liệu OpenAlex cho thấy xu hướng tăng mạnh trong khung AI/CV đã định nghĩa; phân tích trích dẫn/OA/hợp tác đòi hỏi xét tuổi bài, thiếu dữ liệu và thành phần nhóm. Hệ ML SVM có độ khớp tốt với nhãn bạc, ổn định từ phát triển 2024 (macro-F1 0,8808) sang kiểm thử 2025 (0,8698). Tuy vậy, tỷ lệ chấp nhận nhầm ngoài danh mục khoảng 21% chưa đủ căn cứ cho gán nhãn tự động. Kết quả phù hợp nhất là **nguyên mẫu hỗ trợ người dùng, có thể duyệt chủ đề thủ công và xác nhận gợi ý**. Mọi chỉ số đo mức khớp với nhãn OpenAlex, không phải độ đúng do chuyên gia thẩm định.
+Dự án hoàn thành một chuỗi nghiên cứu khoa học dữ liệu, tách rõ tổng thể với mẫu và kiểm tra được nguồn gốc của từng con số.
+- Số công trình AI/CV trong khung đã định nghĩa tăng mạnh từ 2023.
+- Phân tích trích dẫn, OA và hợp tác phải tính đến tuổi bài, dữ liệu thiếu và thành phần nhóm.
+- Hướng gợi ý tài liệu trích dẫn bị loại vì dữ liệu không đủ.
 
-## Phụ lục A — Lệnh tái tạo cục bộ
+Mô hình Linear SVM khớp tốt với nhãn OpenAlex trong 14 chủ đề và ổn định từ phát triển 2024 (macro-F1 0,8808) sang kiểm thử 2025 (0,8698). Tuy vậy, tỷ lệ chấp nhận nhầm khoảng 21% cho thấy mô hình chưa đủ tin cậy để gán nhãn tự động. Kết quả phù hợp nhất là một nguyên mẫu hỗ trợ: website giúp sinh viên tìm hiểu chủ đề, tìm bài, lưu danh sách đọc và nhận gợi ý mà họ tự xác nhận.
+
+## Phụ lục A — Lệnh tái tạo
 
 ```bash
+git lfs install
+GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/namkhanh2k5/AI-Research-Trends.git
+cd AI-Research-Trends
 git lfs pull
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev,web,deliverables]"
-openalex-build-web-data verify data/analysis/finalization_p2_web_data_20261101_v3
+python3 -m venv .venv && source .venv/bin/activate
+python -m pip install -c constraints.txt -e ".[dev,web,deliverables]"
+openalex-build-web-data verify data/artifacts/web/topic_explorer
 openalex-verify-final-ml data/analysis/finalization_p3_models_20261101_v1
 openalex-paper-discovery build
+openalex-check-setup
 streamlit run dashboard/app.py --server.address 127.0.0.1
-pytest -q -ra
+python -m pytest -q -ra -o addopts=''
+python deliverables/generate.py
 ```
 
-Dữ liệu đã giữ lại, gói web và mô hình đóng băng có trên GitHub qua Git LFS; quyền tái phân phối metadata/abstract chưa được thẩm định. Chỉ mục Paper Discovery không đưa lên Git và được dựng lại bằng `openalex-paper-discovery build`. `openalex-final-test` đã chạy một lần; registry chặn mọi lần chạy lại, nên chỉ cần kiểm tra kết quả đã lưu.
+`openalex-final-test` đã chạy một lần; registry chặn mọi lần chạy lại, nên chỉ cần đọc kết quả đã lưu. Thu thập dữ liệu mới cần khóa `OPENALEX_API_KEY` trong tệp `.env` (không đưa lên Git).
 
 ## Phụ lục B — Từ điển dữ liệu rút gọn
 
-`works` một dòng/Work ID; `work_topics`, `work_institutions`, `work_countries`, `references` là quan hệ nhiều-nhiều không nhân bản số bài; `category_membership` tách native/custom; `population_year_counts` chỉ từ tổng hợp đã xác minh; `paper_index` chỉ gồm 12.000 bài mẫu gốc. Các cột dẫn xuất `log1p_citations`, `has_fwci`, `international_collaboration` phải giữ null/unknown thích hợp [10].
+| Bảng 7. Bảng | Một dòng là | Ghi chú |
+|---|---|---|
+| works | Một Work ID | Tiêu đề, năm, loại, OA, trích dẫn, FWCI, tóm tắt |
+| work_topics | Một cặp bài–chủ đề | Thứ tự chủ đề và điểm phân loại của OpenAlex (không phải chất lượng) |
+| authorships | Một vị trí tác giả trên bài | Vị trí tác giả, tác giả liên hệ; ID thiếu giữ null |
+| work_institutions | Một cặp bài–cơ quan | Đã bỏ trùng theo bài |
+| work_countries | Một cặp bài–quốc gia liên kết | Không phải quốc tịch |
+| references | Một cạnh bài dẫn → bài được dẫn | Phần lớn đích nằm ngoài mẫu |
+| category_membership | Một cặp bài–nhóm | Tách nhãn OpenAlex và nhãn từ khóa |
+| population_year_counts | Một năm | Chỉ từ truy vấn tổng hợp đã xác minh |
+
+Chi tiết đầy đủ ở `docs/05_data_dictionary.md` [10].
 
 ## Phụ lục C — Ma trận nguồn dữ liệu và khả năng suy luận
 
-| Bảng 5. Thành phần | Nguồn quan sát | Đơn vị / mẫu số | Có thể suy luận | Không thể suy luận |
+| Bảng 8. Thành phần | Nguồn | Mẫu số | Có thể kết luận | Không thể kết luận |
 |---|---|---|---|---|
-| RQ1 tổng thể | Aggregate API đã xác minh | Work ID trong khung AI/CV | Số bản ghi theo năm tại snapshot | Tăng trưởng của mọi nghiên cứu AI toàn cầu |
-| RQ2 trích dẫn | Mẫu gốc 12.000 | Work ID có trường trích dẫn | Phân phối trong mẫu và phân nhóm quan sát | Chất lượng khoa học từng công trình |
-| RQ3 OA | Mẫu gốc 12.000 | Work ID có trường OA/covariate | Liên hệ có điều kiện trên thang log | Tác động nhân quả của OA |
-| RQ4 hợp tác | Mẫu gốc, subset có affiliation | Work ID có quốc gia/tổ chức đủ dữ liệu | Đồng liên kết trong subset | Quốc tịch hay toàn mạng hợp tác |
-| RQ5 tham khảo | Cạnh quan sát từ mẫu gốc | Work ID và cạnh tham khảo | ID-overlap theo cutoff | Độ phù hợp của tài liệu chưa được dẫn |
-| RQ6 nhãn | OpenAlex + văn bản đủ điều kiện | Topic chính và bản thảo | Độ khớp với nhãn bạc | Độ đúng ngữ nghĩa do chuyên gia |
-| ML dev 2024 | Mẫu gốc, nhóm phiên bản tách | 681 closed-set; 1.105 open-set | Chỉ số phát triển có điều kiện | Hiệu quả trên năm mô hình chưa thấy |
-| Kiểm thử 2025 | Mẫu gốc 2025, chạy một lần | 831 closed-set; 2.318 open-set | Mức khớp nhãn bạc sau một năm | Độ đúng ngữ nghĩa do chuyên gia |
+| RQ1 | Truy vấn tổng hợp đã xác minh | Công trình trong khung AI/CV | Số bản ghi theo năm tại thời điểm thu thập | Tăng trưởng của mọi nghiên cứu AI thế giới |
+| RQ2 | Mẫu 12.000 | Bài có trường trích dẫn | Phân phối trích dẫn trong mẫu | Chất lượng khoa học của từng bài |
+| RQ3 | Mẫu 12.000 | Bài có trường OA và biến kiểm soát | Liên hệ có điều kiện trên thang log | Tác động nhân quả của OA |
+| RQ4 | Mẫu 12.000, phần có liên kết | 7.970 bài đủ thông tin quốc gia | Đồng liên kết trong phần đủ dữ liệu | Quốc tịch hay toàn mạng hợp tác |
+| RQ5 | Cạnh tham khảo của mẫu | Bài và cạnh tham khảo | Mức trùng của tập ứng viên | Độ phù hợp của tài liệu chưa được dẫn |
+| RQ6 | Nhãn OpenAlex và văn bản | Primary topic của bài đủ điều kiện | Mức khớp với nhãn bạc | Độ đúng ngữ nghĩa do chuyên gia |
+| Phát triển 2024 | Mẫu gốc 2024 | 681 bài trong danh mục; 1.105 bài open-set | Chỉ số dùng để chọn mô hình | Hiệu quả trên năm chưa thấy |
+| Kiểm thử 2025 | Mẫu gốc 2025, chạy một lần | 831 bài trong danh mục; 2.318 bài open-set | Mức khớp nhãn bạc sau một năm | Độ đúng ngữ nghĩa do chuyên gia |
+| Kho từ 2026 | Đồng bộ ứng dụng | Thay đổi theo từng lần đồng bộ | Tìm bài mới | Bất kỳ ước lượng thống kê nào |
 
-Ma trận trên là ranh giới tối thiểu khi trình bày kết quả. Mẫu gốc dùng cho bối cảnh chi tiết; tập mở rộng nhắm lớp chỉ được đưa vào train, không vào xu hướng hay RQ2–RQ4. Các số đếm thiếu dữ liệu là một phần của định nghĩa mẫu số. Ví dụ, hợp tác quốc tế dùng 7.970 bài có trạng thái xác lập; nếu thay bằng 12.000, tỷ lệ sẽ mô tả một đại lượng khác. Tương tự, 681 bài validation trong danh mục không được thay bằng 1.843 bài 2024 đủ điều kiện tổng thể khi báo cáo macro-F1 closed-set. Việc ghi rõ đơn vị phân tích giúp tránh sai số do phép nối nhiều-nhiều giữa `works` với `authorships` hoặc `topics` [8]–[12].
+## Phụ lục D — Danh mục 14 chủ đề và F1 theo lớp
 
-## Phụ lục D — Quy trình đánh giá mô hình và các kiểm soát rò rỉ
+| Bảng 9. Chủ đề OpenAlex | Bài 2024 | F1 2024 | Bài 2025 | F1 2025 |
+|---|---:|---:|---:|---:|
+| T10036 Advanced Neural Network Applications | 143 | 0,889 | 160 | 0,876 |
+| T10028 Topic Modeling | 84 | 0,800 | 134 | 0,833 |
+| T10664 Sentiment Analysis and Opinion Mining | 58 | 0,941 | 77 | 0,948 |
+| T10775 Generative Adversarial Networks and Image Synthesis | 53 | 0,906 | 64 | 0,884 |
+| T10462 Reinforcement Learning in Robotics | 45 | 0,936 | 71 | 0,952 |
+| T10052 Medical Image Segmentation Techniques | 45 | 0,889 | 42 | 0,955 |
+| T11307 Domain Adaptation and Few-Shot Learning | 42 | 0,841 | 39 | 0,716 |
+| T11689 Adversarial Robustness in Machine Learning | 39 | 0,909 | 56 | 0,849 |
+| T10181 Natural Language Processing Techniques | 36 | 0,704 | 35 | 0,740 |
+| T12026 Explainable Artificial Intelligence (XAI) | 35 | 0,925 | 38 | 0,835 |
+| T10100 Metaheuristic Optimization Algorithms Research | 34 | 0,970 | 35 | 0,958 |
+| T10201 Speech Recognition and Synthesis | 24 | 0,870 | 33 | 0,939 |
+| T10331 Video Surveillance and Tracking Methods | 22 | 0,818 | 29 | 0,821 |
+| T10812 Human Pose and Action Recognition | 21 | 0,933 | 18 | 0,872 |
 
-Giai đoạn xây nhãn bắt đầu từ một danh mục 14 ID chủ đề OpenAlex được đóng băng. Với mỗi Work ID, chỉ primary topic làm nhãn mục tiêu; topic phụ được giữ cho kiểm toán mơ hồ, không phải nhãn huấn luyện. Các bài thiếu văn bản hoặc thuộc ngoài danh mục không biến mất khỏi audit gốc: chúng được ghi trong mẫu số đủ điều kiện hoặc nhóm ngoài danh mục. Nhóm phiên bản xác định trước khi chia fold để bài gần trùng không nằm cả train lẫn validation. Quy tắc này giảm một loại rò rỉ phổ biến, nhưng không chứng minh không có cặp gần trùng không được phát hiện.
-
-Đối với closed-set, bước chọn đặc trưng gồm title và abstract đã làm sạch, nối theo cấu hình cố định. Việc viết hoa và Unicode của văn bản nguồn được bảo tồn ở bảng dữ liệu; tokenizer TF-IDF chuẩn hóa phục vụ riêng mô hình. Từ vựng và IDF chỉ được học trên fold huấn luyện; sau đó cùng vectorizer biến đổi fold validation. Ba fold `StratifiedGroupKFold` kết hợp bảo toàn tương đối tỷ lệ lớp và cách ly nhóm phiên bản. Grid tham số của ComplementNB là alpha 0,5/1/2; Logistic Regression và Linear SVM thử C 0,3/1/3. Siêu tham số cuối C=1 của SVM đến từ lịch sử, còn 2024 dùng để đối chiếu lựa chọn với baseline và xem lỗi [9].
-
-Đánh giá 2024 gồm hai mục đích khác nhau. Closed-set giữ 681 bài trong danh mục, báo cáo macro-F1, accuracy, F1 theo lớp và ma trận nhầm lẫn. Open-set dùng 1.843 bài đủ điều kiện 2024, tách theo nhóm thành 738 calibration và 1.105 evaluation; 697/1.105 bài evaluation nằm ngoài danh mục. Ngưỡng biên được chọn trên calibration để hướng tới nhận nhầm ngoài danh mục không quá 20%. Sau khi đóng băng ngưỡng, tỷ lệ 21,66% trên evaluation là một lỗi so với mục tiêu, không phải một phép “pass” vì AUROC cao. Có thể lập biểu đồ trade-off theo ngưỡng nhưng không được tinh chỉnh ngưỡng trên evaluation rồi báo chính tập đó như kiểm chứng độc lập.
-
-Bootstrap ghép cặp giữ nguyên từng bài validation qua hai mô hình để ước lượng sự dao động của chênh macro-F1 trên tập 2024 đã quan sát. Khoảng [0,0084; 0,0527] không bao hàm bất định của việc chọn danh mục 14 chủ đề, dữ liệu OpenAlex thay đổi, nhãn sai, hoặc một lứa bài 2025 khác. Con số này giúp đánh giá liệu thêm dữ liệu lịch sử có cải thiện trên cùng validation hay không, chứ không phải xác suất rằng mở rộng luôn hữu ích trong tương lai. Tập 2025 sau đó được đánh giá đúng một lần theo văn bản sửa đổi giao thức (mục 7.4) và không được dùng để chọn lại mô hình.
-
-## Phụ lục E — Tiêu chuẩn nghiệm thu giao diện và tái lập
-
-Bản clone công khai chứa mã nguồn cùng bundle SVM, gói web-data và bảng `works.parquet` gốc qua Git LFS; chỉ có chỉ mục Paper Discovery phải được dựng cục bộ. Để dựng demo, chạy `git lfs pull`, dựng chỉ mục rồi chạy các verifier đã tài liệu hóa trước khi mở ứng dụng. Artifact `joblib` chỉ nên được tải từ repository này hoặc nguồn nhóm kiểm soát vì quá trình giải tuần tự hóa có thể thực thi mã. Gói dữ liệu web chứa chỉ mục 12.000 bài gốc và Topic Brief của 14 chủ đề; nó không là bản sao toàn bộ raw OpenAlex và không chứa huấn luyện mở rộng để trình bày prevalence. Bộ ảnh công khai trong báo cáo được lấy từ Chrome thực với bản thảo trình diễn không nhạy cảm; ảnh chụp đầy đủ ở bốn viewport lưu cục bộ, không đưa riêng tư lên Git.
-
-Đường đi kiểm thử quan trọng gồm: truy cập Home; kiểm tra RQ1–RQ6; duyệt Topic Explorer khi model không nạp; tìm và lọc Paper Explorer; nhập bản thảo hợp lệ; quan sát top ba; chọn thủ công; xác nhận; đổi title hoặc abstract; xác nhận cũ phải biến mất; thử trường hợp không có kết quả; mở trang Methodology và tải báo cáo. Browser E2E kiểm tra chức năng bằng Chrome, còn AppTest kiểm tra hợp đồng widget/state ở mức Streamlit. Hai tầng này bổ sung nhau: AppTest không nhìn thấy bọc chữ, tràn màn hình hoặc liên kết tải thực; browser không thay thế kiểm toán giá trị nguồn và manifest. Ảnh chụp điện thoại phải đọc được chữ và nút, không chỉ có ảnh “đã chụp”.
-
-Các cổng khoa học độc lập với UI gồm: xác minh checksum trang raw Phase 2, tám bảng Parquet Phase 3, 64 artifact Phase 4, gói RQ6, gói web-data, bundle model, và biên nhận chạy một lần của kiểm thử 2025. Một giao diện chạy được không chứng minh các chuỗi này đúng; ngược lại checksum hợp lệ không chứng minh điều khiển web dễ dùng. `pytest` trên CI công khai chạy các kiểm thử không cần artifact riêng; các bài tích hợp thật và browser có điều kiện phải chạy trên máy có gói đã được cấp. Quy trình này tránh đưa raw abstract, model binary hoặc file đánh giá con người lên repository chỉ để làm CI xanh.
+Nguồn: `reports/topic_model/final_test_2025.md` [9].
 
 ## Tài liệu tham khảo (IEEE)
 
@@ -361,14 +555,14 @@ Các cổng khoa học độc lập với UI gồm: xác minh checksum trang raw
 
 [6] scikit-learn, “LinearSVC,” tài liệu chính thức. https://scikit-learn.org/stable/modules/generated/sklearn.svm.LinearSVC.html
 
-[7] Dự án, `reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md` và `reports/research/3_rq5_references/PHASE5_REFERENCE_EDA_REPORT.md`, phiên bản repository này.
+[7] Dự án, `reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md` và `reports/research/3_rq5_references/PHASE5_REFERENCE_EDA_REPORT.md`.
 
-[8] Dự án, `reports/research/1_data_collection/collection_report.md` và manifest thu thập đã kiểm chứng, phiên bản repository này.
+[8] Dự án, `reports/research/1_data_collection/collection_report.md` và manifest thu thập đã kiểm chứng.
 
-[9] Dự án, `reports/topic_model/final_report.md`, `reports/topic_model/open_set_evaluation.md`, phiên bản repository này.
+[9] Dự án, `reports/topic_model/final_report.md`, `reports/topic_model/open_set_evaluation.md` và `reports/topic_model/final_test_2025.md`.
 
-[10] Dự án, `docs/05_data_dictionary.md` và `docs/history/protocols/FINALIZATION_P2_WEB_DATA_CONTRACT.md`, phiên bản repository này.
+[10] Dự án, `docs/05_data_dictionary.md` và `docs/history/protocols/FINALIZATION_P2_WEB_DATA_CONTRACT.md`.
 
-[11] Dự án, `reports/research/2_rq1-rq4_landscape/analysis_report.md` và gói dữ liệu web Phase 2 cuối, phiên bản repository này.
+[11] Dự án, `reports/research/2_rq1-rq4_landscape/analysis_report.md`.
 
-[12] Dự án, `reports/research/4_rq6_topic_labels/label_reliability_analysis.md`, phiên bản repository này.
+[12] Dự án, `reports/research/4_rq6_topic_labels/label_reliability_analysis.md`.
