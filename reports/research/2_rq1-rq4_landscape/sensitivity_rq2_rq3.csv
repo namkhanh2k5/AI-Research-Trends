@@ -1,0 +1,49 @@
+section,scenario,measure,term,label,n,n_exposed,estimate,ci_low,ci_high,p_value,q_value,direction,matches_all
+RQ2,all,mean_citations,citations,Citations,12000,,11.2438,,,,,,
+RQ2,all,median_citations,citations,Citations,12000,,2,,,,,,
+RQ2,all,zero_citation_percent,citations,Citations,12000,,37.75,,,,,,
+RQ2,all,age_citation_spearman,publication_age_years,Publication age years,12000,,0.296705,,,2.00179e-242,,positive,
+RQ2,all,adjusted_citation_gap,computer_vision,Computer vision,12000,1838,0.248646,0.182583,0.31471,1.62157e-13,,positive,
+RQ2,all,adjusted_citation_gap,explainable_ai,Explainable AI,12000,246,0.372952,0.205949,0.539955,1.20323e-05,,positive,
+RQ2,all,adjusted_citation_gap,multimodal_machine_learning_applications,Multimodal machine learning applications,12000,429,0.308099,0.197927,0.418271,4.22666e-08,,positive,
+RQ2,all,adjusted_citation_gap,natural_language_processing,Natural language processing,12000,1165,-0.00151943,-0.0753103,0.0722714,0.967808,,unclear,
+RQ2,all,adjusted_citation_gap,reinforcement_learning,Reinforcement learning,12000,382,0.31868,0.202502,0.434857,7.60436e-08,,positive,
+RQ2,all,adjusted_citation_gap,subfield_1707,Subfield 1707 (CV) vs 1702 (AI),12000,4385,0.0443153,-0.00122676,0.0898573,0.0564987,,unclear,
+RQ3,all,open_vs_closed,oa_open,Any OA vs closed (unadjusted),12000,8732,-0.330349,-0.383917,-0.276781,1.23965e-33,,negative,
+RQ3,all,status_vs_closed,oa_hybrid,Hybrid vs closed,12000,954,0.113253,0.0184663,0.208039,0.0191907,0.0191907,positive,
+RQ3,all,status_vs_closed,oa_bronze,Bronze vs closed,12000,488,-0.422553,-0.538665,-0.306441,9.84412e-13,1.64069e-12,negative,
+RQ3,all,status_vs_closed,oa_diamond,Diamond vs closed,12000,1841,-0.67183,-0.734615,-0.609045,1.16579e-97,5.82896e-97,negative,
+RQ3,all,status_vs_closed,oa_green,Green vs closed,12000,3559,0.178268,0.0870514,0.269484,0.000127919,0.000159898,positive,
+RQ3,all,status_vs_closed,oa_gold,Gold vs closed,12000,1890,0.463377,0.395601,0.531153,6.03968e-41,1.50992e-40,positive,
+RQ2,article,mean_citations,citations,Citations,9265,,12.767,,,,,,
+RQ2,article,median_citations,citations,Citations,9265,,2,,,,,,
+RQ2,article,zero_citation_percent,citations,Citations,9265,,31.8726,,,,,,
+RQ2,article,age_citation_spearman,publication_age_years,Publication age years,9265,,0.242885,,,1.68815e-124,,positive,yes
+RQ2,article,adjusted_citation_gap,computer_vision,Computer vision,9265,1377,0.300591,0.219997,0.381185,2.67e-13,,positive,yes
+RQ2,article,adjusted_citation_gap,explainable_ai,Explainable AI,9265,123,0.574695,0.285368,0.864021,9.89676e-05,,positive,yes
+RQ2,article,adjusted_citation_gap,multimodal_machine_learning_applications,Multimodal machine learning applications,9265,209,0.399447,0.2242,0.574694,7.91674e-06,,positive,yes
+RQ2,article,adjusted_citation_gap,natural_language_processing,Natural language processing,9265,671,-0.110279,-0.216043,-0.00451494,0.0409899,,negative,no
+RQ2,article,adjusted_citation_gap,reinforcement_learning,Reinforcement learning,9265,203,0.424055,0.248698,0.599413,2.14089e-06,,positive,yes
+RQ2,article,adjusted_citation_gap,subfield_1707,Subfield 1707 (CV) vs 1702 (AI),9265,3615,0.0569834,0.00361065,0.110356,0.0363889,,positive,no
+RQ3,article,open_vs_closed,oa_open,Any OA vs closed (unadjusted),9265,6047,-0.12295,-0.180415,-0.0654842,2.74781e-05,,negative,yes
+RQ3,article,status_vs_closed,oa_hybrid,Hybrid vs closed,9265,945,0.0893708,-0.00616506,0.184907,0.0667305,0.0667305,unclear,no
+RQ3,article,status_vs_closed,oa_bronze,Bronze vs closed,9265,485,-0.446918,-0.564036,-0.329801,7.47949e-14,1.24658e-13,negative,yes
+RQ3,article,status_vs_closed,oa_diamond,Diamond vs closed,9265,1822,-0.690123,-0.753268,-0.626979,8.52585e-102,4.26292e-101,negative,yes
+RQ3,article,status_vs_closed,oa_green,Green vs closed,9265,1046,0.11596,0.01521,0.216711,0.0240798,0.0300997,positive,yes
+RQ3,article,status_vs_closed,oa_gold,Gold vs closed,9265,1749,0.473359,0.403592,0.543126,2.37321e-40,5.93302e-40,positive,yes
+RQ2,preprint,mean_citations,citations,Citations,2678,,5.46789,,,,,,
+RQ2,preprint,median_citations,citations,Citations,2678,,0,,,,,,
+RQ2,preprint,zero_citation_percent,citations,Citations,2678,,58.2898,,,,,,
+RQ2,preprint,age_citation_spearman,publication_age_years,Publication age years,2678,,0.50793,,,1.22383e-175,,positive,yes
+RQ2,preprint,adjusted_citation_gap,computer_vision,Computer vision,2678,457,0.0808665,-0.020909,0.182642,0.119398,,unclear,no
+RQ2,preprint,adjusted_citation_gap,explainable_ai,Explainable AI,2678,121,0.149382,0.00561747,0.293147,0.0416954,,positive,yes
+RQ2,preprint,adjusted_citation_gap,multimodal_machine_learning_applications,Multimodal machine learning applications,2678,220,0.262912,0.130375,0.39545,0.000101091,,positive,yes
+RQ2,preprint,adjusted_citation_gap,natural_language_processing,Natural language processing,2678,492,0.20314,0.114111,0.292168,7.74469e-06,,positive,no
+RQ2,preprint,adjusted_citation_gap,reinforcement_learning,Reinforcement learning,2678,176,0.154954,0.02161,0.288298,0.0227504,,positive,yes
+RQ2,preprint,adjusted_citation_gap,subfield_1707,Subfield 1707 (CV) vs 1702 (AI),2678,755,-0.00469772,-0.0813145,0.0719191,0.904345,,unclear,yes
+RQ3,preprint,open_vs_closed,oa_open,Any OA vs closed (unadjusted),2678,2637,0.366285,0.152464,0.580105,0.000786468,,positive,no
+RQ3,preprint,status_vs_closed,oa_hybrid,Hybrid vs closed,2673,0,,,,,,too few,
+RQ3,preprint,status_vs_closed,oa_bronze,Bronze vs closed,2673,0,,,,,,too few,
+RQ3,preprint,status_vs_closed,oa_diamond,Diamond vs closed,2673,5,,,,,,too few,
+RQ3,preprint,status_vs_closed,oa_green,Green vs closed,2673,2506,0.416928,0.19819,0.635666,0.000187109,0.000374219,positive,yes
+RQ3,preprint,status_vs_closed,oa_gold,Gold vs closed,2673,126,0.237439,-0.0263128,0.501191,0.0776594,0.0776594,unclear,no

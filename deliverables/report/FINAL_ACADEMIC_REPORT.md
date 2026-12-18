@@ -228,6 +228,16 @@ Hai mô hình cho dấu khác nhau vì chúng so sánh các nhóm khác nhau. Nh
 
 ![Hệ số hồi quy OA đã điều chỉnh trên thang log(1 + trích dẫn), mẫu chi tiết.](../../reports/figures/phase4/rq3_adjusted_coefficients.png)
 
+**Độ nhạy theo loại công trình (RQ2–RQ3).** Các kết quả trên gộp article, preprint và review. Preprint chiếm 22% mẫu, không có FWCI và chiếm phần lớn nhóm Green, nên kết quả gộp có thể đến từ cơ cấu loại bài. Nhóm chạy lại các ước lượng chính riêng cho 9.265 article và 2.678 preprint; 57 review quá ít để tách riêng [15]. Kiểm tra này được thêm sau phân tích chính, không nằm trong kế hoạch ban đầu.
+- Trích dẫn vẫn lệch phải và tăng theo tuổi bài ở cả hai loại (Spearman ρ = 0,243 với article, 0,508 với preprint).
+- Sau khi điều chỉnh năm và phân ngành, Explainable AI, đa phương thức và học tăng cường vẫn được trích dẫn nhiều hơn các bài cùng loại khác, ở cả article lẫn preprint. NLP thì ngược chiều: thấp hơn trong article (β = −0,110), cao hơn trong preprint (β = +0,203). Kết quả gộp "không chênh lệch" của NLP là hai xu hướng ngược nhau triệt tiêu.
+- Gold và Green vẫn cao hơn closed trong article (β = +0,473 và +0,116), Diamond và Bronze vẫn thấp hơn. Trong preprint, Green vẫn cao hơn closed (β = +0,417); Gold không rõ vì chỉ có 41 preprint là closed.
+- So sánh thô OA với closed âm khi gộp (β = −0,330) và trong article (−0,123), nhưng dương trong preprint (+0,366). Như vậy dấu âm khi gộp một phần đến từ cơ cấu loại bài. Kết quả vẫn chỉ là tương quan quan sát.
+
+Phương án tính cả bài bị rút không làm được: truy vấn lấy mẫu đã loại các bài này (0/12.000 bài trong mẫu), và trong tổng thể chúng chỉ chiếm 0,57%.
+
+![Hệ số theo loại công trình: chênh lệch trích dẫn theo nhóm chủ đề (RQ2) và OA so với closed (RQ3), khoảng tin cậy 95%, mẫu chi tiết.](../../reports/research/2_rq1-rq4_landscape/figures/sensitivity_rq2_rq3.png)
+
 ### 5.4 RQ4 — Hợp tác
 
 Mạng hợp tác được dựng từ đồng liên kết cơ quan trong mẫu: hai quốc gia được nối với nhau khi cùng xuất hiện trên một bài. Có 2.902 bài không có thông tin tổ chức và 2.949 bài không có quốc gia. Những bài này không được tính là "không hợp tác". Trong 7.970 bài đủ thông tin, 1.979 bài (24,83%) có hơn một quốc gia liên kết [11]. Tỷ lệ này chỉ đúng trên 7.970 bài đó, không đại diện cho cả 12.000 bài hay cho tổng thể. Phân tích dùng cách đếm đầy đủ: mỗi quốc gia trên một bài được tính một lần, kèm một phép kiểm tra độ nhạy trên các bài có đủ thông tin. Cách đếm phân số không được tính.
@@ -487,7 +497,7 @@ Lệnh `openalex-check-setup` kiểm tra liên kết, tệp Git LFS và chỉ m�
 
 **Hướng tiếp theo.**
 - Thử lớp OTHER tường minh theo một giao thức mới, đánh giá trên một năm mới.
-- Phân tích độ nhạy theo thay đổi phân loại chủ đề và theo loại công trình.
+- Phân tích độ nhạy theo thay đổi phân loại chủ đề.
 - Nếu muốn khẳng định độ đúng ngữ nghĩa, cần một nghiên cứu riêng có người chấm độc lập.
 
 ## 11. Kết luận
@@ -598,3 +608,5 @@ Nguồn: `reports/topic_model/final_test_2025.md` [9].
 [13] Dự án, `reports/research/1_data_collection/sample_representativeness.md`.
 
 [14] Dự án, `reports/web_app/search_quality_evaluation.md`.
+
+[15] Dự án, `reports/research/2_rq1-rq4_landscape/sensitivity_rq2_rq3.md`.
