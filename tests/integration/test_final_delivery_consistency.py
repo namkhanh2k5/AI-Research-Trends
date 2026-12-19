@@ -17,7 +17,7 @@ def test_english_deliverables_are_complete():
     assert all((REPORT.parent / name).is_file() for name in figures)
     for number in ("937,493", "0.8808", "0.8698", "21.66", "20.98"):
         assert number in tex
-    assert len(Presentation(ENGLISH / "slides/AI_Research_Trends_Slides.pptx").slides) == 27
+    assert len(Presentation(ENGLISH / "slides/AI_Research_Trends_Slides.pptx").slides) == 28
     assert (ENGLISH / "slides/AI_Research_Trends_Slides.pdf").stat().st_size > 1000
     assert REPORT.with_suffix(".pdf").stat().st_size > 1000
 

@@ -55,6 +55,20 @@ MEMBERS = [
     ("Đỗ Hải Đăng", "20235905"),
     ("Trần Huy Hoàng", "20235939"),
 ]
+# Task allocation slide: (index in MEMBERS, role, main work, report sections); keep in step with Appendix C of
+# report/main.tex and with deliverables/PHAN_CONG_CONG_VIEC.docx (TV1 to TV5 in this order).
+TASKS = [
+    (4, "Data collection and sampling", "Population counts, stratified sample, collection checks, sync of new "
+     "works, sample representativeness", "2.1, 3.1–3.3"),
+    (3, "Preprocessing and search", "Eight Parquet tables, data quality, data dictionary, paper search and its "
+     "evaluation, app shell, CI, live demo", "3.4–3.5, Ch. 8"),
+    (0, "Statistical analysis (RQ1–RQ4)", "Trends, citations, OA regression, collaboration network, "
+     "sensitivity by work type, slide build script", "2.2–2.4, 4.1–4.4, 6.6"),
+    (2, "References and topic labels (RQ5–RQ6)", "Reference coverage test (NO-GO), label reliability and "
+     "drift, the 14-topic catalog", "2.5, 4.5–4.6"),
+    (1, "Classification model", "Training expansion, time split, model comparison, reject option, 2025 test, "
+     "quarterly refresh", "2.6–2.8, 4.7, Ch. 5–6"),
+]
 
 # Short name used by the slides and the LaTeX report -> tracked source figure.
 FIGURES = {
@@ -625,6 +639,15 @@ def build_slides() -> None:
         "accepted. Reference lists are too sparse for reading suggestions. No study with real users yet.",
         "# Next steps", "Test an explicit OTHER class on a new year; check what topic-taxonomy changes do; "
         "run a study with independent raters."], size=19)
+
+    s = deck.slide("Task Allocation")
+    rows = [("Member", "Role", "Main work", "Report")]
+    for index, role, work, sections in TASKS:
+        name, student_id = MEMBERS[index]
+        rows.append(([name, student_id], role, work, sections))
+    bottom = table(s, LEFT, 1.0, [2.45, 2.75, 5.15, 1.9], rows, size=15, row_h=0.74, aligns="llll")
+    text(s, LEFT, bottom + 0.02, WIDE, 0.4, "~ Shared by all: chapters 1 and 7, editing and reviewing the report and "
+         "slides. Each role is about 20% of the work.", size=15)
 
     deck.slide(kind="end")
 

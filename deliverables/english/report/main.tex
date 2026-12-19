@@ -1615,7 +1615,7 @@ Test 2025 & 831 in catalog; 2,318 open set & Agreement after one year & Expert-v
 
 Each member owned one stage of the data pipeline from start to finish: its data work, its code and tests, the
 application pages that show its results, its report sections and two or three slides. Table~\ref{tab:tasks} lists
-the five roles; each accounts for about 20\% of the work.
+the five roles and who took each; each role accounts for about 20\% of the work.
 
 \begin{table}[H]
 \centering
@@ -1626,32 +1626,32 @@ the five roles; each accounts for about 20\% of the work.
 \toprule
 Role and member & Main work & Report sections\\
 \midrule
-\textbf{Data collection and sampling}\newline {[Name, student ID]} &
+\textbf{Data collection and sampling}\newline Trần Huy Hoàng\newline 20235939 &
 Population counts from OpenAlex; stratified sample of 12,000 works by year; pilot and category audit; collection
 with completeness checks and checksums; sync of new works from 2026 with retraction and scope checks; sample
 representativeness; quality review of the raw data. App: data-status card and new works in Paper Explorer. &
 2.1, 3.1--3.3\\
 \midrule
-\textbf{Preprocessing, data products and search}\newline {[Name, student ID]} &
+\textbf{Preprocessing, data products and search}\newline Đỗ Hải Đăng\newline 20235905 &
 Raw records into eight Parquet tables with schema checks; data quality before and after preprocessing; data
 dictionary; TF-IDF index and evaluation of title and similar-paper search; data package for the app. App:
 application shell, Paper Explorer, Reading List and similar papers in Classify; web service and CI; live demo. &
 3.4--3.5, Chapter~8\\
 \midrule
-\textbf{Statistical analysis (RQ1--RQ4)}\newline {[Name, student ID]} &
+\textbf{Statistical analysis (RQ1--RQ4)}\newline Trần Nam Khánh\newline 20235956 &
 Trends by year and topic; citation impact by field; open access and citations with OLS and HC3 errors;
 institution and country collaboration; Spearman tests with Benjamini--Hochberg correction; publication figures;
 sensitivity of RQ2--RQ3 by work type; build script for the slides and report figures. App: Home and the RQ1--RQ4
 tabs of Landscape. &
 2.2--2.4, 4.1--4.4, 6.6\\
 \midrule
-\textbf{References and topic labels (RQ5--RQ6)}\newline {[Name, student ID]} &
+\textbf{References and topic labels (RQ5--RQ6)}\newline Cao Trường Xuân\newline 20236016 &
 Literature audit, candidate pool, retrieval baselines and metadata enrichment to test a reading recommender;
 reliability and drift of OpenAlex topic labels, pilot and final validation, and the catalog of 14 topics with
 population counts. App: Topic Explorer and the RQ5--RQ6 tabs of Landscape. &
 2.5, 4.5--4.6\\
 \midrule
-\textbf{Classification model}\newline {[Name, student ID]} &
+\textbf{Classification model}\newline Nguyễn Anh Tuấn\newline 20236009 &
 Expansion of the training data; split by year (2020--2023 training, 2024 development, 2025 test); two baselines and
 three learners tuned by grouped cross-validation; reject option, bootstrap intervals and error analysis; the
 single 2025 test; model packaging, quarterly refresh and activation. App: Classify and Methodology. &
