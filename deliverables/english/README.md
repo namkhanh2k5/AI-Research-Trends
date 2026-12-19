@@ -14,9 +14,9 @@ slides on 2026-12-19.
 | [template/](template/) | Slide backgrounds and the BK logo |
 | [build.py](build.py) | Rebuilds the slides and copies the report figures |
 
-Before submitting, fill in the placeholders in square brackets (member names,
-student IDs, class ID, group, instructor) on slide 1 and on the title page of
-`report/main.tex`.
+The team (names, student IDs, class ID, group, instructor) appears on slide 1,
+set by `MEMBERS` and the constants next to it in `build.py`, and on the title
+page of `report/main.tex`. Change both together.
 
 ## Build
 

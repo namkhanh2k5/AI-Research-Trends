@@ -44,6 +44,18 @@ FILL = RGBColor(0xEE, 0xF2, 0xF7)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 FONT = "Calibri"  # LibreOffice renders it with the metric-compatible Carlito
 
+# Title slide; keep in step with the title page of report/main.tex.
+INSTRUCTOR = "Assoc. Prof. Than Quang Khoat"
+CLASS_ID = "171134"
+GROUP = "16"
+MEMBERS = [
+    ("Trần Nam Khánh", "20235956"),
+    ("Nguyễn Anh Tuấn", "20236009"),
+    ("Cao Trường Xuân", "20236016"),
+    ("Đỗ Hải Đăng", "20235905"),
+    ("Trần Huy Hoàng", "20235939"),
+]
+
 # Short name used by the slides and the LaTeX report -> tracked source figure.
 FIGURES = {
     "population_counts": "reports/figures/phase4/rq1_population_counts.png",
@@ -213,13 +225,13 @@ def build_slides() -> None:
     text(s, 0.68, 1.55, 6.6, 0.95, "AI Research Trends", size=46, color=NAVY, bold=True)
     text(s, 0.68, 2.45, 6.3, 1.3, "Mapping AI and computer-vision research with OpenAlex, "
          "and suggesting topics for new manuscripts", size=23, color=NAVY)
-    text(s, 0.68, 3.85, 6.4, 0.75, ["Instructor [Instructor name]", "Class ID [Class ID] - Group [Group]"],
+    text(s, 0.68, 3.85, 6.4, 0.75, [f"Instructor {INSTRUCTOR}", f"Class ID {CLASS_ID} - Group {GROUP}"],
          size=17, color=MUTED, gap=1)
-    for i in range(5):
+    for i, (name, student_id) in enumerate(MEMBERS):
         col, row = divmod(i, 3)
         x = 0.68 + col * 3.3
-        text(s, x, 4.65 + row * 0.36, 1.9, 0.36, f"[Member {i + 1}]", size=15)
-        text(s, x + 1.8, 4.65 + row * 0.36, 1.45, 0.36, "[Student ID]", size=15)
+        text(s, x, 4.65 + row * 0.36, 2.0, 0.36, name, size=15)
+        text(s, x + 2.0, 4.65 + row * 0.36, 1.3, 0.36, student_id, size=15)
 
     s = deck.slide("Learning Problem")
     columns = [

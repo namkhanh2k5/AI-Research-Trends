@@ -2,7 +2,7 @@
 
 The final course submission. The report and the slides are in English, in the
 HUST course template; [english/README.md](english/README.md) explains how they
-are built and which placeholders to fill in before submitting.
+are built.
 
 | File | What it is |
 |---|---|
