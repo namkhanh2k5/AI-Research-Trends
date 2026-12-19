@@ -63,7 +63,6 @@ FIGURES = {
     "citation_distribution": "reports/figures/phase4/rq2_citation_distribution.png",
     "citation_age": "reports/figures/phase4/rq2_citation_age.png",
     "oa_coefficients": "reports/figures/phase4/rq3_adjusted_coefficients.png",
-    "country_network": "reports/figures/phase4/rq4_country_network.png",
     "affiliation_coverage": "reports/figures/phase4/rq4_affiliation_coverage.png",
     "pool_saturation": "reports/figures/phase5/pool_saturation_2023.png",
     "abstract_missingness": "reports/research/4_rq6_topic_labels/label_audit/figures/rq6_abstract_missingness.png",
@@ -83,8 +82,70 @@ FIGURES = {
 SIDEBAR = 0.205  # share of an app screenshot taken by the sidebar, cropped away
 
 
+# Redrawn here rather than copied: the Phase 4 original puts the country labels on top of the nodes, and the
+# files of that run are fixed by its manifest. Same data and the same selection as the original.
+COUNTRY_EDGES = ROOT / "data/analysis/phase4_stratified_20261019T155909Z_v3/country_collaboration_edges.csv"
+COUNTRY_NAMES = {
+    "AU": "Australia", "CA": "Canada", "CN": "China", "DE": "Germany", "FR": "France", "GB": "United Kingdom",
+    "HK": "Hong Kong", "IN": "India", "IT": "Italy", "JP": "Japan", "KR": "South Korea", "SA": "Saudi Arabia",
+    "SG": "Singapore", "US": "United States",
+}
+
+
+def draw_country_network(out: Path) -> None:
+    """Top 14 countries by pair links and the 35 strongest pairs (at least 3 works) among them."""
+    import math
+
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import pandas as pd
+
+    edges = pd.read_csv(COUNTRY_EDGES, keep_default_na=False)  # keep_default_na: "NA" is Namibia
+    degree: dict[str, int] = {}
+    for a, b, weight in zip(edges.country_a, edges.country_b, edges.weight_works):
+        degree[a] = degree.get(a, 0) + int(weight)
+        degree[b] = degree.get(b, 0) + int(weight)
+    nodes = sorted(degree, key=lambda node: (-degree[node], node))[:14]
+    shown = edges.loc[edges.country_a.isin(nodes) & edges.country_b.isin(nodes) & (edges.weight_works >= 3)]
+    shown = shown.sort_values("weight_works", ascending=False).head(35)
+    order = nodes[0::2] + nodes[1::2]  # puts the largest countries far apart, so their links cross the middle
+    angle = {node: math.pi / 2 - 2 * math.pi * i / len(order) for i, node in enumerate(order)}
+    xy = {node: (math.cos(a), math.sin(a)) for node, a in angle.items()}
+    low, high = int(shown.weight_works.min()), int(shown.weight_works.max())
+
+    fig_, ax = plt.subplots(figsize=(6.4, 6.4))
+    for a, b, weight in sorted(zip(shown.country_a, shown.country_b, shown.weight_works), key=lambda r: r[2]):
+        (x1, y1), (x2, y2) = xy[a], xy[b]
+        ax.plot([x1, x2], [y1, y2], color="#003066", linewidth=0.6 + 5 * weight / high,
+                alpha=0.2 + 0.5 * weight / high, solid_capstyle="round", zorder=1)
+    largest = degree[nodes[0]]
+    for node in nodes:
+        x, y = xy[node]
+        size = 150 + 1100 * degree[node] / largest
+        ax.scatter(x, y, s=size, color="#007286", edgecolors="white", linewidths=1.5, zorder=2)
+        gap = math.sqrt(size) / 2 + 5  # points from the node centre to its label
+        cos, sin = math.cos(angle[node]), math.sin(angle[node])
+        ax.annotate(COUNTRY_NAMES.get(node, node), (x, y), xytext=(cos * gap, sin * gap), textcoords="offset points",
+                    ha="left" if cos > 0.2 else "right" if cos < -0.2 else "center",
+                    va="bottom" if sin > 0.2 else "top" if sin < -0.2 else "center", fontsize=11, color="#172F46")
+    ax.set_xlim(-1.2, 1.2)
+    ax.set_ylim(-1.2, 1.2)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    fig_.subplots_adjust(left=0.02, right=0.98, bottom=0.08, top=0.98)
+    fig_.text(0.5, 0.035, f"Line width: works shared by the two countries ({low} to {high}). "
+              "Circle size: all pair links of the country.", ha="center", fontsize=9, color="#5A6B7B")
+    fig_.savefig(out, dpi=300, bbox_inches="tight", facecolor="white", metadata={"Software": None})
+    plt.close(fig_)
+
+
+DRAWN = {"country_network": draw_country_network}
+
+
 def fig(name: str) -> Path:
-    path = ROOT / FIGURES[name]
+    path = REPORT / "figures" / f"{name}.png" if name in DRAWN else ROOT / FIGURES[name]
     if not path.is_file():
         raise FileNotFoundError(path)
     return path
@@ -579,6 +640,8 @@ def copy_report_figures() -> None:
                 image.crop((round(image.width * SIDEBAR), 0, image.width, image.height)).save(target / f"{name}.png")
         else:
             shutil.copyfile(path, target / f"{name}.png")
+    for name, draw in DRAWN.items():
+        draw(target / f"{name}.png")
 
 
 def pdf(path: Path) -> None:
@@ -608,9 +671,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--latex", action="store_true", help="also compile the LaTeX report")
     args = parser.parse_args()
+    copy_report_figures()  # first: the slides use the figures drawn here
     build_slides()
     print(SLIDES)
     pdf(SLIDES)
-    copy_report_figures()
     if args.latex:
         latex()
