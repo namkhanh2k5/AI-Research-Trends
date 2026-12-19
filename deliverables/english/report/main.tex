@@ -168,8 +168,8 @@ synced from 2026 onward and a quarterly model refresh guarded by checks.
 Chapter~\ref{ch:background} reviews the background. Chapter~\ref{ch:data} describes the data and its preparation,
 and Chapter~\ref{ch:eda} the exploratory analysis that answers RQ1--RQ6. Chapter~\ref{ch:model} sets out the
 modeling approach, Chapter~\ref{ch:results} the results, and Chapter~\ref{ch:conclusion} concludes.
-Chapter~\ref{ch:ui} presents the user interface. The appendices give the reproduction commands and supplementary
-tables.
+Chapter~\ref{ch:ui} presents the user interface. The appendices give the reproduction commands, supplementary
+tables and the task allocation.
 
 % ------------------------------------------------------------------ 2
 \chapter{Background}\label{ch:background}
@@ -880,7 +880,7 @@ audit. Since the 2025 data have now been used, any later model change needs a ne
 % ------------------------------------------------------------------ 7
 \chapter{Conclusion}\label{ch:conclusion}
 
-\section{Answers to the research questions}
+\section{Answers to the research questions}\label{sec:answers}
 
 \begin{description}[leftmargin=1.2cm,style=nextline]
 \item[RQ1] The number of AI/CV works in our OpenAlex frame stayed flat from 2020 to 2022 and grew strongly from
@@ -1341,5 +1341,60 @@ Test 2025 & 831 in catalog; 2,318 open set & Agreement after one year & Expert-v
 \bottomrule
 \end{tabularx}
 \end{table}
+
+% ------------------------------------------------------------------ appendix C
+\chapter{Task Allocation}\label{app:tasks}
+
+Each member owned one stage of the data pipeline from start to finish: its data work, its code and tests, the
+application pages that show its results, its report sections and two or three slides. Table~\ref{tab:tasks} lists
+the five roles; each accounts for about 20\% of the work.
+
+\begin{table}[H]
+\centering
+\caption{Roles, main work and report sections.}
+\label{tab:tasks}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.3cm}L>{\raggedright\arraybackslash}p{2.5cm}@{}}
+\toprule
+Role and member & Main work & Report sections\\
+\midrule
+\textbf{Data collection and sampling}\newline {[Name, student ID]} &
+Population counts from OpenAlex; stratified sample of 12,000 works by year; pilot and category audit; collection
+with completeness checks and checksums; sync of new works from 2026 with retraction and scope checks; sample
+representativeness; quality review of the raw data. App: data-status card and new works in Paper Explorer. &
+2.1, 3.1--3.3\\
+\midrule
+\textbf{Preprocessing, data products and search}\newline {[Name, student ID]} &
+Raw records into eight Parquet tables with schema checks; data quality before and after preprocessing; data
+dictionary; TF-IDF index and evaluation of title and similar-paper search; data package for the app. App:
+application shell, Paper Explorer, Reading List and similar papers in Classify; web service and CI; live demo. &
+3.4--3.5, Chapter~8\\
+\midrule
+\textbf{Statistical analysis (RQ1--RQ4)}\newline {[Name, student ID]} &
+Trends by year and topic; citation impact by field; open access and citations with OLS and HC3 errors;
+institution and country collaboration; Spearman tests with Benjamini--Hochberg correction; publication figures;
+sensitivity of RQ2--RQ3 by work type; build script for the slides and report figures. App: Home and the RQ1--RQ4
+tabs of Landscape. &
+2.2--2.4, 4.1--4.4, 6.6\\
+\midrule
+\textbf{References and topic labels (RQ5--RQ6)}\newline {[Name, student ID]} &
+Literature audit, candidate pool, retrieval baselines and metadata enrichment to test a reading recommender;
+reliability and drift of OpenAlex topic labels, pilot and final validation, and the catalog of 14 topics with
+population counts. App: Topic Explorer and the RQ5--RQ6 tabs of Landscape. &
+2.5, 4.5--4.6\\
+\midrule
+\textbf{Classification model}\newline {[Name, student ID]} &
+Expansion of the training data; split by year (2020--2023 training, 2024 development, 2025 test); two baselines and
+three learners tuned by grouped cross-validation; reject option, bootstrap intervals and error analysis; the
+single 2025 test; model packaging, quarterly refresh and activation. App: Classify and Methodology. &
+2.6--2.8, 4.7, Chapters~5--6 except 6.6\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The whole team shared the remaining work: Chapters~1 and~7, with each member writing the answer for their own part
+in Section~\ref{sec:answers}; editing and reviewing the full report and slides; and checking the references. No
+single member edited the report or the slides, and this shared work is not credited to anyone in particular. Each
+member also cross-read another member's sections.
 
 \end{document}

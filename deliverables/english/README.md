@@ -9,14 +9,16 @@ slides on 2026-12-19.
 | File | What it is |
 |---|---|
 | [slides/AI_Research_Trends_Slides.pptx](slides/AI_Research_Trends_Slides.pptx), [.pdf](slides/AI_Research_Trends_Slides.pdf) | 27 slides |
-| [report/main.tex](report/main.tex), [main.pdf](report/main.pdf) | The report in LaTeX (XeLaTeX) and the compiled PDF, 38 pages |
+| [report/main.tex](report/main.tex), [main.pdf](report/main.pdf) | The report in LaTeX (XeLaTeX) and the compiled PDF, 39 pages |
 | [report/figures/](report/figures/) | Figures the report uses, copied from `reports/` by `build.py` |
 | [template/](template/) | Slide backgrounds and the BK logo |
 | [build.py](build.py) | Rebuilds the slides and copies the report figures |
 
 The team (names, student IDs, class ID, group, instructor) appears on slide 1,
 set by `MEMBERS` and the constants next to it in `build.py`, and on the title
-page of `report/main.tex`. Change both together.
+page of `report/main.tex`. Change both together. Appendix C (task allocation)
+still shows `[Name, student ID]` for each of the five roles until the team
+says who took which role.
 
 ## Build
 
