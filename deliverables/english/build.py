@@ -143,9 +143,26 @@ def draw_country_network(out: Path) -> None:
 
 DRAWN = {"country_network": draw_country_network}
 
+# Phase 4 figures end with a small "Source: ..." line in internal terms; the report and the slides say where the
+# data come from in their own words, so the copies drop it.
+NO_FOOTER = {"population_counts", "topic_trends", "citation_distribution", "citation_age", "oa_coefficients",
+             "affiliation_coverage"}
+
+
+def without_footer(path: Path) -> Image.Image:
+    """Cut the last line of text off the bottom of a figure, halfway through the white gap above it."""
+    import numpy as np
+
+    image = Image.open(path)
+    rows = np.flatnonzero((np.asarray(image.convert("L")) < 200).any(axis=1))
+    gap = np.flatnonzero(np.diff(rows) > 3)[-1]  # the gap between the x-axis label and the footer
+    return image.crop((0, 0, image.width, int(rows[gap] + rows[gap + 1]) // 2))
+
 
 def fig(name: str) -> Path:
-    path = REPORT / "figures" / f"{name}.png" if name in DRAWN else ROOT / FIGURES[name]
+    """Path of a figure; the slides use the report's copy where that copy was changed."""
+    changed = name in DRAWN or name in NO_FOOTER
+    path = REPORT / "figures" / f"{name}.png" if changed else ROOT / FIGURES[name]
     if not path.is_file():
         raise FileNotFoundError(path)
     return path
@@ -633,11 +650,13 @@ def copy_report_figures() -> None:
     target = REPORT / "figures"
     target.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(TEMPLATE / "bk_logo.png", target / "bk_logo.png")
-    for name in FIGURES:
-        path = fig(name)
+    for name, source in FIGURES.items():
+        path = ROOT / source
         if name.startswith("app_"):
             with Image.open(path) as image:
                 image.crop((round(image.width * SIDEBAR), 0, image.width, image.height)).save(target / f"{name}.png")
+        elif name in NO_FOOTER:
+            without_footer(path).save(target / f"{name}.png")
         else:
             shutil.copyfile(path, target / f"{name}.png")
     for name, draw in DRAWN.items():

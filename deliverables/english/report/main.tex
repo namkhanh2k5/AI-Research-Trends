@@ -307,6 +307,13 @@ every file. The production run returned 123 verified pages and 12,000 unique Wor
 their checksums. A finished run is never overwritten; each later collection goes to a new folder, so the provenance
 of the original sample stays intact.
 
+\paragraph{Checks before and after the run.} Before the production run, a 180-work end-to-end test (9 pages) and
+the aggregate run (12 queries) exercised the same filters. The production collection then took 4 minutes 31 seconds
+and made 123 requests, all successful, with no failed request and no rate-limit error. An independent pass over the
+12,000 raw records found no malformed or duplicate Work ID, no retracted work, no record outside the date, type or
+subfield filters, and no missing or repeated page. The sample holds 9,265 articles, 2,678 preprints and 57 reviews;
+7,615 works have subfield 1702 (AI) and 4,385 subfield 1707 (CV) as their primary subfield.
+
 \paragraph{Expansion for machine learning.} Some topics had few training examples, so we collected 2,515 further
 works from 2020--2023 on purpose. They are used only to train the topic model. They do not enter the trend,
 citation, OA or collaboration analyses and do not make the sample more representative. A restore command rebuilds
@@ -401,6 +408,15 @@ with one row per Work ID; six link tables for many-to-many relations (\texttt{wo
 \texttt{authorships}, \texttt{work\_institutions}, \texttt{work\_countries}, \texttt{references},
 \texttt{category\_membership}), whose composite keys stop a join from counting a work twice; and
 \texttt{population\_year\_counts}, taken from the verified aggregate queries rather than derived from the sample.
+For the detailed sample they hold 12,000 works, 36,000 work--topic pairs (the top three topics of each work),
+46,249 authorship positions, 18,717 work--institution pairs, 11,786 work--country pairs, 289,110 reference edges and
+4,790 category memberships (Appendix~\ref{app:supplementary}).
+
+\paragraph{Validation.} A validation step runs 29 checks: the frame filters, canonical and unique IDs, the six
+strata and their weights, composite keys, foreign keys from every link table to \texttt{works}, consistency between
+OA, FWCI and citation fields, the separation of the population series from the sample, and file checksums. All 29
+pass, and no record had to be excluded or repaired. Processing the same raw files a second time produced
+byte-identical Parquet files.
 
 \paragraph{Abstracts.} OpenAlex stores an abstract as an inverted index that maps each word to its positions. We
 rebuild the text only when the index is well formed. Missing fields stay null; they are never replaced by dummy
@@ -413,17 +429,27 @@ count is a real value, not a missing one, and highly cited works are kept.
 \centering
 \caption{Missing values in the 12,000-work sample.}
 \label{tab:missing}
-\begin{tabularx}{\textwidth}{@{}lrL@{}}
+\begin{tabularx}{\textwidth}{@{}lrrL@{}}
 \toprule
-Field & Missing & Handling\\
+Field & Missing & Share & Handling\\
 \midrule
-Abstract & 2,558 & Kept null; the work stays in analyses that do not need text\\
-FWCI & 2,678 & All preprints; not filled with 0, FWCI compared only where present\\
-Institution & 2,902 & Collaboration status is ``unknown'', not ``no collaboration''\\
-Country & 2,949 & Left out of the denominator of the international share\\
+Title & 2 & 0.02\% & Kept; such works cannot enter the classifier\\
+DOI & 1,019 & 8.49\% & Kept; Work ID is the key, not DOI\\
+Language & 586 & 4.88\% & Kept; used only to describe the data\\
+Abstract & 2,558 & 21.32\% & Kept null; the work stays in analyses that do not need text\\
+FWCI & 2,678 & 22.32\% & All preprints; not filled with 0, FWCI compared only where present\\
+Institution & 2,902 & 24.18\% & Collaboration status is ``unknown'', not ``no collaboration''\\
+Country & 2,949 & 24.57\% & Left out of the denominator of the international share\\
+OA status & 0 & 0.00\% & Complete\\
 \bottomrule
 \end{tabularx}
 \end{table}
+
+The gaps are not spread evenly. Institutions are missing for 31.6\% of the 2025 works (940 of 2,976) but for
+15.8\% of the 2023 works (294 of 1,865); one possible reason is that OpenAlex adds affiliations to recent records
+with a delay, which we did not test. Preprints lack a country more often than articles (37.0\% against 21.0\%),
+while articles lack an abstract more often than preprints (23.7\% against 13.3\%). Because missingness depends on
+year and type, the analyses report their denominators and never fill gaps with guessed values.
 
 \paragraph{Derived variables.} \texttt{log1p\_citations} $=\ln(1+\text{citations})$ is defined even for zero
 counts; \texttt{zero\_citation\_flag} marks uncited works; \texttt{has\_fwci} separates works without FWCI; and
@@ -442,25 +468,32 @@ topic scores. During development the 2025 data were checked only by checksum; no
 \section{Growth of the field (RQ1)}
 
 The yearly count stayed nearly flat from 2020 to 2022 and then rose sharply (Table~\ref{tab:growth},
-Figure~\ref{fig:growth}); 2025 has 30.10\% more works than 2024. These are OpenAlex records in our frame, not the
-whole of world AI research, and they may change if OpenAlex indexes works late or relabels them.
+Figure~\ref{fig:growth}); 2025 has 30.10\% more works than 2024. Over the five intervals the frame grew by 106,970
+works (+85.23\%), a compound annual growth rate of 13.12\%. Growth also accelerated: the yearly increase went from
+19,546 works in 2023 to 32,959 in 2024 and 53,782 in 2025, so each year added more works than the year before. The
+dip of 2022 is small ($-$2,704 works) and does not change the picture.
+
+These are OpenAlex records in our frame, not the whole of world AI research. They may change if OpenAlex indexes
+works late, adds sources or relabels subfields, and part of the growth may come from wider coverage rather than
+more research. No growth rate is given for 2020 because the frame starts in that year.
 
 \begin{table}[htbp]
 \centering
 \caption{Works per year in the main population.}
 \label{tab:growth}
-\begin{tabular}{lrr}
+\begin{tabular}{lrrrr}
 \toprule
-Year & Works & Change on previous year\\
+Year & Works & Change & Change on previous year & Index (2020 = 100)\\
 \midrule
-2020 & 125,506 & --\\
-2021 & 128,893 & +2.70\%\\
-2022 & 126,189 & $-$2.10\%\\
-2023 & 145,735 & +15.49\%\\
-2024 & 178,694 & +22.62\%\\
-2025 & 232,476 & +30.10\%\\
+2020 & 125,506 & -- & -- & 100.0\\
+2021 & 128,893 & +3,387 & +2.70\% & 102.7\\
+2022 & 126,189 & $-$2,704 & $-$2.10\% & 100.5\\
+2023 & 145,735 & +19,546 & +15.49\% & 116.1\\
+2024 & 178,694 & +32,959 & +22.62\% & 142.4\\
+2025 & 232,476 & +53,782 & +30.10\% & 185.2\\
 \bottomrule
 \end{tabular}
+\source{OpenAlex aggregate queries over the whole frame, 19 October 2026.}
 \end{table}
 
 \begin{figure}[htbp]
@@ -471,10 +504,39 @@ Year & Works & Change on previous year\\
 \source{OpenAlex aggregate queries over the whole frame.}
 \end{figure}
 
-At the topic level, OpenAlex topics overlap and cannot be summed to the population (Figure~\ref{fig:trends}). Three
-further labels in the app, for large language models, retrieval-augmented generation and multimodal AI, come from
-keyword rules on titles and abstracts; they miss works without an abstract and form a separate layer that cannot be
-compared directly with OpenAlex topics.
+At the topic level we followed five OpenAlex topic groups over the whole frame (Table~\ref{tab:topicgrowth},
+Figure~\ref{fig:trends}). All five grew faster than the frame as a whole, which grew 1.85-fold. Multimodal machine
+learning applications grew most, from 1,800 to 12,971 works (7.21-fold), followed by explainable AI (4.12-fold).
+Computer vision remains the largest group, with 16.02\% of the 2025 frame, ahead of natural language processing
+with 12.24\%. A work belongs to a group when any of its topics falls in it, so groups overlap: their counts and
+shares cannot be added, and they do not partition AI/CV.
+
+\begin{table}[htbp]
+\centering
+\caption{Five OpenAlex topic groups in the population, 2020 and 2025. Groups overlap.}
+\label{tab:topicgrowth}
+\begin{tabularx}{\textwidth}{@{}Lrrrr@{}}
+\toprule
+Topic group & 2020 & 2025 & 2025 / 2020 & Share of 2025\\
+\midrule
+Computer vision & 14,698 & 37,232 & 2.53 & 16.02\%\\
+Natural language processing & 10,302 & 28,449 & 2.76 & 12.24\%\\
+Multimodal machine learning applications & 1,800 & 12,971 & 7.21 & 5.58\%\\
+Reinforcement learning & 3,665 & 8,224 & 2.24 & 3.54\%\\
+Explainable AI & 1,539 & 6,338 & 4.12 & 2.73\%\\
+\midrule
+Whole frame & 125,506 & 232,476 & 1.85 & 100.00\%\\
+\bottomrule
+\end{tabularx}
+\source{OpenAlex topic aggregates over the whole frame.}
+\end{table}
+
+Three further labels in the app, for large language models, retrieval-augmented generation and multimodal AI, come
+from keyword rules on titles and abstracts in the sample. The rule for large language models matches 526 sampled
+works, 301 of them from 2025, which is 10.1\% of the 2,976 sampled works of that year; the rules for multimodal AI
+and retrieval-augmented generation match 165 and 39 works. The rules miss works without an abstract and their
+recall was never measured, so these are signals within the sample, not population counts, and they form a separate
+layer that cannot be compared directly with OpenAlex topics.
 
 \begin{figure}[htbp]
 \centering
@@ -486,12 +548,45 @@ compared directly with OpenAlex topics.
 
 \section{Citations (RQ2)}
 
-In the 12,000-work sample the median citation count is 2 and the mean 11.24; the 90th percentile is 23 and the
-maximum 4,199; 37.75\% of works have not been cited yet. The distribution is strongly right-skewed
-(Figure~\ref{fig:citations}), so medians and percentiles describe it better than the mean. Age matters: the
-Spearman correlation between age and citations is $\rho = 0.297$ (Figure~\ref{fig:age}). A 2025 paper has had a
-few months to be cited, a 2020 paper five years, so raw counts by year mostly reflect age. FWCI is missing for all
-2,678 preprints, so FWCI cannot compare preprints with articles.
+In the 12,000-work sample the median citation count is 2 and the mean 11.24; the interquartile range is 8, the 90th
+and 95th percentiles are 23 and 42, and the maximum is 4,199; 37.75\% of works have not been cited yet. The
+distribution is strongly right-skewed (Figure~\ref{fig:citations}): a few highly cited works pull the mean far
+above the median, so medians and percentiles describe a typical work better than the mean. Zero counts and very
+high counts are both kept as real values.
+
+Age matters: the Spearman correlation between age and citations is $\rho = 0.297$ ($p<10^{-200}$,
+Figure~\ref{fig:age}). A 2025 paper has had a few months to be cited, a 2020 paper five years, so raw counts by year
+mostly reflect age, and any comparison of groups must hold the year fixed.
+
+Work type matters even more (Table~\ref{tab:citetype}). Preprints have a median of 0 citations and 58.3\% of them
+are uncited, against a median of 2 and 31.9\% uncited for articles. Age is more strongly associated with
+citations among preprints ($\rho=0.508$) than among articles ($\rho=0.243$). The two subfields differ little: the median is 1 for AI
+and 2 for CV.
+
+\begin{table}[htbp]
+\centering
+\caption{Citations by work type and subfield in the sample.}
+\label{tab:citetype}
+\begin{tabular}{lrrrrr}
+\toprule
+Group & Works & Mean & Median & Uncited & $\rho$ (age, citations)\\
+\midrule
+All works & 12,000 & 11.24 & 2 & 37.8\% & 0.297\\
+Articles & 9,265 & 12.77 & 2 & 31.9\% & 0.243\\
+Preprints & 2,678 & 5.47 & 0 & 58.3\% & 0.508\\
+Subfield 1702 (AI) & 7,615 & 11.02 & 1 & -- & --\\
+Subfield 1707 (CV) & 4,385 & 11.64 & 2 & -- & --\\
+\bottomrule
+\end{tabular}
+\source{12,000-work sample. The 57 reviews are too few to show alone.}
+\end{table}
+
+FWCI is available for the 9,322 articles and reviews and missing for all 2,678 preprints, so it cannot compare
+preprints with articles. Its median is 0.32 and its mean 1.13. FWCI is scaled so that 1 is the world average of
+similar works; the skew puts most works below that average while a few highly cited ones lift the mean above it.
+Median FWCI is 0.28 in AI and 0.36 in CV, and among the topic groups it is highest for explainable AI (0.80),
+multimodal applications (0.72) and reinforcement learning (0.70), against 0.45 for computer vision and 0.18 for
+NLP.
 
 \begin{figure}[htbp]
 \centering
@@ -509,12 +604,64 @@ few months to be cited, a 2020 paper five years, so raw counts by year mostly re
 \source{12,000-work sample.}
 \end{figure}
 
-After adjusting for year, work type and subfield, works in four topic groups are cited more than other works:
-computer vision ($\beta=+0.249$), explainable AI (+0.373), multimodal machine learning (+0.308) and reinforcement
-learning (+0.319), on the $\log(1+\text{citations})$ scale. Natural language processing shows no pooled difference
-($-0.002$); Section~\ref{sec:robustness} shows that this null hides two opposite patterns.
+Raw comparisons between topics mix topic with age and work type, so we compared each topic group with the other
+sampled works in a regression on $\ln(1+\text{citations})$ that holds year, work type and subfield fixed
+(Table~\ref{tab:topiccite}). Works in four groups are cited more than other works: explainable AI
+($\beta=+0.373$), reinforcement learning (+0.319), multimodal machine learning (+0.308) and computer vision
+(+0.249). For explainable AI this is a ratio of $e^{0.373}\approx1.45$ in the geometric mean of
+$(1+\text{citations})$. Natural language processing shows no pooled difference ($-0.002$);
+Section~\ref{sec:robustness} shows that this null hides two opposite patterns. Once these factors are held fixed,
+the two subfields hardly differ (+0.044, interval including zero).
+
+\begin{table}[htbp]
+\centering
+\caption{Citation gap of each topic group against the other sampled works, $\ln(1+\text{citations})$ scale,
+adjusted for year, work type and subfield. Groups overlap.}
+\label{tab:topiccite}
+\begin{tabular}{lrr}
+\toprule
+Topic group & $\beta$ & 95\% CI\\
+\midrule
+Explainable AI & +0.373 & [+0.206, +0.540]\\
+Reinforcement learning & +0.319 & [+0.203, +0.435]\\
+Multimodal machine learning applications & +0.308 & [+0.198, +0.418]\\
+Computer vision & +0.249 & [+0.183, +0.315]\\
+Natural language processing & $-$0.002 & [$-$0.075, +0.072]\\
+Subfield 1707 (CV) against 1702 (AI) & +0.044 & [$-$0.001, +0.090]\\
+\bottomrule
+\end{tabular}
+\source{12,000-work sample; OLS with HC3 standard errors.}
+\end{table}
+
+These gaps describe attention within the sample. They do not rank topics by quality, and a topic that is cited
+more may simply be larger, older within a year, or more often published in highly visible venues.
 
 \section{Open access and citations (RQ3)}
+
+Open access is the norm in the sample: 8,732 works (72.8\%) have some OA form and 3,268 are closed. The six OA
+statuses differ already in raw terms (Table~\ref{tab:oadesc}). Gold works have the highest median (5 citations),
+hybrid and closed works a median of 3, and green and diamond works a median of 0. Taken together, OA works have a
+lower median than closed works (1 against 3) and more uncited works (40.59\% against 30.17\%). Such raw differences
+mix access with age and work type, which is why the models below are needed.
+
+\begin{table}[htbp]
+\centering
+\caption{Citations by OA status in the sample, before any adjustment.}
+\label{tab:oadesc}
+\begin{tabular}{lrrr}
+\toprule
+OA status & Works & Median citations & Mean citations\\
+\midrule
+Closed & 3,268 & 3 & 11.83\\
+Gold & 1,890 & 5 & 15.01\\
+Hybrid & 954 & 3 & 14.08\\
+Bronze & 488 & 1 & 13.74\\
+Green & 3,559 & 0 & 11.48\\
+Diamond & 1,841 & 0 & 3.74\\
+\bottomrule
+\end{tabular}
+\source{12,000-work sample.}
+\end{table}
 
 Both models use $\ln(1+\text{citations})$ as the outcome. The \emph{unadjusted} model merges every OA form into one
 binary variable and gives $\beta=-0.330$ for open versus closed: OA works look less cited. The \emph{main} model
@@ -544,7 +691,18 @@ The two models disagree in sign because they compare different groups. Of the 3,
 preprints, which are cited less; merging every OA form hides this difference in work type. The gold coefficient of
 +0.463 corresponds to a ratio of about $e^{0.463}=1.589$ in the geometric mean of $(1+\text{citations})$, all else
 in the model equal. It does not mean that gold works receive 58.9\% more citations, and it does not show that OA
-raises citations.
+raises citations. Bronze and diamond works stay clearly below closed access; the model does not say why, and the
+venues behind these statuses may differ from closed venues in ways the controls do not capture.
+
+\paragraph{Model choice and checks.} Citation counts are strongly overdispersed: their variance is 409.8 times their
+mean, so a Poisson model would understate the uncertainty. We therefore model $\ln(1+\text{citations})$ with OLS
+and use HC3 standard errors, which stay valid when the spread of the residuals differs between groups. The design
+matrix has full rank (14 of 14 columns) and a condition number of 18.07, so the coefficients are not distorted by
+collinearity. The five OA contrasts form one family of tests, and their $p$-values are adjusted with the
+Benjamini--Hochberg procedure; all five stay below 0.05 after the adjustment. Two variants fixed before modeling
+point the same way: replacing the year with publication age gives gold +0.506 and green +0.196, and restricting the
+model to the 9,322 articles and reviews gives gold +0.475 and green +0.119. Section~\ref{sec:robustness} examines
+work types in full.
 
 \begin{figure}[htbp]
 \centering
@@ -556,11 +714,36 @@ raises citations.
 
 \section{Collaboration (RQ4)}
 
-The collaboration network links two countries when they appear on the same work (Figure~\ref{fig:network}). Of the
-12,000 works, 2,902 have no institution and 2,949 no country; they are treated as unknown, not as domestic
-(Figure~\ref{fig:coverage}). Among the 7,970 works with a known country, 1,979 (24.83\%) list more than one. This
-share holds for those 7,970 works only, not for the whole sample or the population. Countries are counted in full:
-each country on a work counts once.
+\paragraph{Affiliation data.} A sampled work has on average 3.85 authorship positions (median 3). At least one
+institution is recorded for 9,098 works and at least one country for 9,051. Across all 12,000 works, 2,902 have no
+institution, 4,429 one and 4,669 two or more; 2,949 have no country, 7,072 one and 1,979 two or more. Countries are
+counted in full: each country on a work counts once, and a country means where the institution is, not the
+nationality of the author.
+
+\paragraph{Three states, not two.} A work is \emph{international} when its affiliations name at least two
+countries, and \emph{single-country} only when they name exactly one country \emph{and} every author has a
+country. Otherwise its status is \emph{unknown}. This covers the 2,949 works without any country and 1,081 works
+that name one country while some of their authors have none, since a missing author could be abroad. The result is
+1,979 international, 5,991 single-country and 4,030 unknown works. The international share is therefore
+\textbf{24.83\%} of the 7,970 works with a known status. Counting the unknown works as single-country would give
+16.5\% of all 12,000 works, a number produced by missing data rather than by collaboration. The share holds for the
+7,970 works only, not for the whole sample or the population.
+
+Coverage also changes by year and work type (Figure~\ref{fig:coverage}). Country data exist for 65.8\% of the 2020
+works, 84.0\% of the 2023 works and 67.7\% of the 2025 works, and for 79.0\% of articles but 63.0\% of preprints.
+Comparing international shares between years would therefore mix real change with changing coverage, so we report
+only the overall share.
+
+\paragraph{The network.} Two countries are linked when they appear on the same work, and each work counts once per
+pair (Figure~\ref{fig:network}). Over all works with country data, the network has 126 countries and 1,031 linked
+pairs in 8 connected components, with a density of 0.131; restricted to works with complete affiliations it keeps
+118 countries and 945 pairs, so dropping incomplete records changes the picture little. The strongest pairs are
+China--United States (208 works), China--United Kingdom (114), China--Hong Kong (108), United Kingdom--United States
+(88) and Australia--China (85). China, the United States and the United Kingdom form the hub of the network, in
+line with the concentration of international co-authorship around a few large countries~\cite{wagner2005}. The
+institution network is far sparser: 5,872 institutions, 18,179 pairs, 1,156 components and a density of 0.001, so
+a sample of 12,000 works says little about links between particular institutions. All of this describes co-affiliation in the sample, not
+the global collaboration network or the influence of a country.
 
 \begin{figure}[htbp]
 \centering
@@ -581,15 +764,33 @@ among them.}
 
 \section{Reference lists (RQ5)}
 
-The 12,000 works carry 289,110 reference edges pointing to 207,102 distinct works. 7,529 works have a reference
-list and 4,471 have an empty one in OpenAlex. To test a reading recommender, we took the works cited by sample
-papers published before 2023 as a pool of candidates and measured how much of the reference lists of 2023 papers
-this pool covers. For 909 papers from 2023 the median overlap is only 12.1\% (Figure~\ref{fig:pool}), and a
-retriever based on metadata reached a mean Recall@20 of 2.53\%.
+\paragraph{Reference data.} The 12,000 works carry 289,110 reference edges pointing to 207,102 distinct works, most
+of them outside the sample. 7,529 works have a reference list and 4,471 have an empty one; in OpenAlex an empty
+list may mean missing data rather than a paper without references.
 
-We therefore decided \textbf{NO-GO}: recommending references is not the main machine-learning task. This is a
-useful negative result. It shows that the sample does not hold enough of the citation graph for this
-task~\cite{beel2016}.
+\paragraph{Design of the test.} A recommender for a 2023 paper may use only what was known before 2023. We
+therefore built a candidate pool from the reference lists of sample works published in 2020--2022 (3,444 works with
+references, 127,802 distinct edges) and kept the works cited by at least two of them: 12,019 candidates. We then
+measured how much of the reference lists of 909 sample papers from 2023 this pool contains. A recommender can never
+suggest a paper outside its pool, so this overlap is a ceiling for any model, however good.
+
+\paragraph{Results.} The median overlap is only 12.1\%, and for 19.0\% of the 2023 papers it is zero; of their
+37,980 reference edges, 6,347 (16.7\%) point into the pool. Keeping every work cited at least once enlarges the
+pool to 98,201 candidates but lifts the median overlap only to 23.7\%. Subsamples show the overlap still rising as
+citing works are added (4.4\%, 7.7\%, 10.0\% and 12.1\% with 25, 50, 75 and 100\% of them,
+Figure~\ref{fig:pool}): more data would help, but slowly, and nothing suggests that a crawl of affordable size
+would close the gap. Finally, we fetched metadata for 1,000 frequently cited candidates (973 returned; 27 IDs no
+longer exist) and ran a simple metadata retriever over them. On average it found 2.53\% of a 2023 paper's
+references among its top 20 suggestions (Recall@20), and it found at least one reference for 398 of the 909
+papers.
+
+\paragraph{Decision.} We therefore decided \textbf{NO-GO}: recommending references is not the main
+machine-learning task. This is a useful negative result: the sample does not hold enough of the citation graph for
+this task~\cite{beel2016}. We then audited two alternatives on the same data. Predicting the journal of a paper
+was weak: 6,648 journal papers with text are spread over 2,986 journals, 2,118 of them with a single paper, and only
+29 journals have 20 papers or more. Predicting the OpenAlex primary topic was feasible: 9,440 works have both a
+title and an abstract, and 89 of their 106 primary topics have at least 20 works. This audit led to the topic
+classifier studied in RQ6 and Chapter~\ref{ch:model}.
 
 \begin{figure}[htbp]
 \centering
@@ -601,17 +802,36 @@ task~\cite{beel2016}.
 
 \section{Topic labels (RQ6)}
 
-We fixed 14 OpenAlex topics in advance (Appendix~\ref{app:supplementary}). There are 3,355 eligible training
-examples and 681 development examples from 2024. Three findings limit what the labels can support:
+\paragraph{Choosing the catalog.} The catalog was fixed in two steps, each before any model was trained on it. A
+first pilot with five topics reached a macro-F1 of 0.953, but those five covered only 20.2\% of the 2024 works with
+text, too few for a useful tool. We then fixed a catalog of 14 topics using only 2020--2024 support counts and a
+written scope review (Appendix~\ref{app:supplementary}); it covers about 37\% of the eligible 2024 works. Six
+candidate topics were left out or marked uncertain, among them quantum computing and solar forecasting, which are
+not mainly AI/CV methods, and privacy technologies, which span far beyond machine learning. The catalog was frozen
+before the 2025 data were opened and has not changed since.
+
+\paragraph{Support.} There are 3,355 training examples from 2020--2023 and 681 development examples from 2024. Per
+class, training support ranges from 216 (Natural Language Processing Techniques) to 373 (Advanced Neural Network
+Applications). Five classes fall slightly short of the planned 225 examples, by 23 examples in total.
+
+Three findings limit what the labels can support:
 \begin{itemize}
-\item \textbf{Topics overlap}, most clearly Topic Modeling (T10028) and Natural Language Processing Techniques
-(T10181) (Figure~\ref{fig:cooccurrence}).
-\item \textbf{Abstracts go missing unevenly}: over 30\% in two topics (Figure~\ref{fig:missing}). After filtering,
-class sizes therefore differ from population shares.
-\item \textbf{Each work has one primary topic}, so works between topics are forced into one class.
+\item \textbf{Topics overlap.} Among the top three topics of the sampled works, Advanced Neural Network
+Applications and Domain Adaptation and Few-Shot Learning occur together on 376 works, and Topic Modeling (T10028)
+and Natural Language Processing Techniques (T10181) on 338 (Figure~\ref{fig:cooccurrence}); 78.2\% of the works
+carrying NLP Techniques also carry Topic Modeling. Even the official descriptions are close in wording: their
+TF-IDF cosine similarity is highest for GANs and Image Synthesis against Domain Adaptation (0.181) and for Topic
+Modeling against NLP Techniques (0.165).
+\item \textbf{Abstracts go missing unevenly}: 37.8\% for Metaheuristic Optimization, 31.2\% for Medical Image
+Segmentation and 26.0\% for both Video Surveillance and Human Pose (Figure~\ref{fig:missing}). A missing abstract
+does not make a label wrong, but such works cannot enter a text model, so class sizes after filtering differ from
+population shares.
+\item \textbf{Each work has one primary topic}, so works between topics are forced into one class, and the OpenAlex
+topic scores behind that choice are classifier outputs, not calibrated probabilities.
 \end{itemize}
 When the model and OpenAlex disagree, we cannot tell which is right. That would need independent raters, which are
-outside the scope of the project.
+outside the scope of the project. RQ6 therefore answers a narrower question: the labels are consistent enough to
+train a model that \emph{reproduces} them, and their overlaps tell us where that model will struggle.
 
 \begin{figure}[htbp]
 \centering
@@ -659,15 +879,19 @@ Abstracts missing for 21\% of works & Require title and abstract; compare each i
 
 The input is the title and abstract of a paper; the output is the three highest-scoring of 14 topics, together
 with a state that says whether the suggestion can be trusted. The target is the OpenAlex primary topic. The data
-are:
+come from an integrated dataset of 14,515 records in 14,470 version groups:
 \begin{itemize}
 \item \textbf{Training:} 3,355 in-catalog works from 2020--2023, of which 1,717 come from the original sample and
-1,638 from the expansion.
-\item \textbf{Development:} 681 in-catalog works from 2024, out of 1,843 eligible 2024 works.
+1,638 from the expansion. They are the in-catalog part of 7,002 eligible training records.
+\item \textbf{Development:} 681 in-catalog works from 2024, out of 1,843 eligible 2024 works; the other 1,162 fall
+outside the catalog and are used to set and check the reject option.
 \item \textbf{Test:} 2,318 eligible works from 2025, of which 831 are in the catalog.
 \end{itemize}
 Works without a title or abstract are outside the model-ready denominator. The features are TF-IDF weights of
-word unigrams and bigrams with \texttt{min\_df}~=~2, at most 50,000 features and sublinear term frequency.
+word unigrams and bigrams with \texttt{min\_df}~=~2, at most 50,000 features and sublinear term frequency. The
+vectorizer is part of the pipeline, so it is fitted inside each training fold and never sees validation text. No
+citation count, journal, year, identifier or OpenAlex score enters the model: a topic suggestion for a new draft
+cannot rely on information that a draft does not have.
 
 \section{Baselines and learners}
 
@@ -680,17 +904,22 @@ inside one fold.
 
 \section{Selection rule and uncertainty}
 
-The selection rule was declared in advance: the model with the highest macro-F1 on the 681 development works wins.
-The selected model is the linear SVM with $C=1$ trained on the expanded data. Differences between models are
+The selection rule was declared in advance: the model with the highest macro-F1 on the 681 development works wins;
+if two models came within 0.01 of each other, the one with the lower false acceptance outside the catalog, and then
+the faster one, would win. The tie-break was not needed. The selected model is the linear SVM with $C=1$ trained on
+the expanded data. Macro-F1 was chosen over accuracy because the classes differ in size: with accuracy, the largest
+class could hide poor results on the small ones. Differences between models are
 judged with paired bootstrap intervals over the same development works~\cite{efron1993}. These intervals reflect
 sampling variation among the 681 works only; they do not cover errors in the silver labels or changes in future
 data.
 
 \section{Reject option}
 
-A paper outside the 14 topics would be forced into a wrong class if the model could not refuse. We set a threshold
-on the SVM margin using 738 separate calibration works from 2024, aiming at a false-acceptance rate of at most 20\%
-for papers outside the catalog. Each suggestion gets one of three states: \texttt{confident\_suggestion},
+A paper outside the 14 topics would be forced into a wrong class if the model could not refuse. The 1,843 eligible
+2024 works were split by version group into 738 calibration works and 1,105 evaluation works. On the calibration
+works only, we chose a threshold on the SVM margin of the top topic, aiming at a false-acceptance rate of at most
+20\% for papers outside the catalog. The frozen threshold is a raw margin of $-0.222$; a margin is a distance from
+the decision boundary, not a probability. A blank or very short abstract is refused before the model runs. Each suggestion gets one of three states: \texttt{confident\_suggestion},
 \texttt{needs\_user\_confirmation} or \texttt{no\_confident\_match}. The user always chooses and confirms the topic,
 and editing the text clears an earlier confirmation.
 
@@ -713,22 +942,30 @@ SVM on the expanded data scored highest on both macro-F1 and accuracy. Paired bo
 macro-F1 lead exclude zero: $[0.0042, 0.0419]$ over logistic regression and $[0.0051, 0.0408]$ over Complement
 Naive Bayes.
 
+The baselines show what the learners add. Always predicting the largest class gives a macro-F1 of 0.025, and
+matching a paper against the official topic descriptions, without any training, reaches 0.552. Every supervised
+learner is far above both, so the topics are learnable from text. The expansion data helped every learner, and the
+two weaker ones most: Complement Naive Bayes gained 0.093 and logistic regression 0.087, against 0.030 for the SVM.
+With few examples per class, the SVM was already ahead; with more examples, the other two caught up but did not
+pass it.
+
 \begin{table}[htbp]
 \centering
 \caption{Macro-F1 and accuracy on 681 in-catalog works from 2024.}
 \label{tab:models}
-\begin{tabular}{llrr}
+\begin{tabularx}{\textwidth}{@{}Lrrr@{}}
 \toprule
-Method & Training data & Macro-F1 & Accuracy\\
+Method & \multicolumn{2}{c}{Macro-F1} & Accuracy\\
+\cmidrule(lr){2-3}
+ & original data & expanded data & expanded data\\
 \midrule
 Majority class & -- & 0.0248 & 0.2100\\
 Description match & -- & 0.5522 & 0.5742\\
-Complement Naive Bayes & expanded & 0.8580 & 0.8532\\
-Logistic regression & expanded & 0.8580 & 0.8649\\
-Linear SVM & original & 0.8506 & 0.8546\\
-Linear SVM & expanded & \textbf{0.8808} & \textbf{0.8796}\\
+Complement Naive Bayes & 0.7652 & 0.8580 & 0.8532\\
+Logistic regression & 0.7710 & 0.8580 & 0.8649\\
+Linear SVM & 0.8506 & \textbf{0.8808} & \textbf{0.8796}\\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \source{development evaluation; targets are OpenAlex primary topics.}
 \end{table}
 
@@ -742,8 +979,10 @@ Linear SVM & expanded & \textbf{0.8808} & \textbf{0.8796}\\
 \section{Inputs and training data}
 
 Both text fields help. With the same SVM and the same 2024 works, the title alone reached a macro-F1 of 0.7331, the
-abstract alone 0.8769 and both together 0.8808. The expansion data also helped the SVM: the gain over the original
-data alone has a 95\% interval of $[0.0084, 0.0527]$. The gain is not uniform, though: the expansion corrected 36
+abstract alone 0.8769 and both together 0.8808: the abstract carries most of the signal, and the title adds a
+little on top. The expansion data also helped the SVM: the gain over the original data alone has a 95\% interval of
+$[0.0084, 0.0527]$. With $C$ fixed at 1, the learning curve reads 0.8501 with no added works, 0.8773 with 548,
+0.8708 with 1,090 and 0.8808 with all 1,638: better overall, but not at every step. The gain is not uniform, though: the expansion corrected 36
 previously wrong predictions but made 19 previously correct ones wrong, and recall fell for Advanced Neural Network
 Applications and Topic Modeling. These are development comparisons, not a search for the best test score.
 
@@ -751,13 +990,17 @@ Applications and Topic Modeling. These are development comparisons, not a search
 
 A macro-F1 of 0.8808 does not mean every class is equally good (Figure~\ref{fig:perclass}). The three weakest are
 Natural Language Processing Techniques (36 works, F1 0.704), Topic Modeling (84 works, 0.800) and Video
-Surveillance and Tracking Methods (22 works, 0.818). NLP Techniques and Topic Modeling are confused in both
-directions, seven works each way (Figure~\ref{fig:confusion}).
+Surveillance and Tracking Methods (22 works, 0.818). The first two are the pair that overlaps most in RQ6.
+NLP Techniques and Topic Modeling are confused in both directions, seven works each way, and seven works of Advanced
+Neural Network Applications were placed in Medical Image Segmentation (Figure~\ref{fig:confusion}). The strongest
+classes include Metaheuristic Optimization (F1 0.970) and Sentiment Analysis (0.941).
 
 The SVM disagreed with OpenAlex on 82 of 681 works. Disagreements concentrate where the margin is small: 57 of 171
 works in the lowest-margin quarter against 1 of 170 in the highest. In 48 of the 82 disagreements, the predicted
 topic is one of the work's secondary OpenAlex topics. This suggests blurred topic boundaries, but it does not show
-that the model is right.
+that the model is right. Preprints were harder than articles: 37 of 228 preprints (16.2\%) were placed differently
+from OpenAlex, against 44 of 450 articles (9.8\%). The development set is too small to say why, and we draw no
+conclusion about work types from it.
 
 \begin{figure}[htbp]
 \centering
@@ -777,8 +1020,11 @@ that the model is right.
 
 The threshold, fixed on the 738 calibration works, was applied to 1,105 evaluation works from 2024: 408 inside the
 catalog and 697 outside (Figure~\ref{fig:roc}). The model accepted 83.09\% of the works inside the catalog and
-wrongly accepted \textbf{21.66\%} of those outside, above the 20\% target. The AUROC is 0.8919: the margin ranks
-inside works above outside ones well, but the chosen threshold is not as safe as intended.
+wrongly accepted \textbf{21.66\%} of those outside, above the 20\% target. The bootstrap 95\% interval of that rate
+is about $[18.8\%, 24.6\%]$, so the target lies inside the interval, but the point estimate misses it. The AUROC is
+0.8919: the margin ranks inside works above outside ones well, but the chosen threshold is not as safe as intended.
+Among the accepted inside works, 92.33\% receive the correct topic, so most of the risk comes from accepting papers
+that belong to no catalog topic, not from mixing up catalog topics.
 
 A variant with an explicit OTHER class reached a lower false acceptance of 17.5\%. It was tried only after the
 selection rule had been frozen, so switching to it now would mean choosing a model after seeing the results. We
@@ -885,16 +1131,21 @@ audit. Since the 2025 data have now been used, any later model change needs a ne
 
 \begin{description}[leftmargin=1.2cm,style=nextline]
 \item[RQ1] The number of AI/CV works in our OpenAlex frame stayed flat from 2020 to 2022 and grew strongly from
-2023; 2025 has 30.10\% more works than 2024.
-\item[RQ2] Citations are highly skewed (median 2; 37.75\% uncited) and rise with age. After adjustment, explainable
-AI, multimodal learning, reinforcement learning and computer vision are cited more than other works.
+2023: by 85.23\% over the five years (13.12\% a year), with 30.10\% more works in 2025 than in 2024. Among the five
+topic groups we followed, multimodal applications (7.2-fold) and explainable AI (4.1-fold) grew fastest.
+\item[RQ2] Citations are highly skewed (median 2; 37.75\% uncited), rise with age and are much lower for preprints
+(median 0) than for articles (median 2). After adjustment, explainable AI, multimodal learning, reinforcement
+learning and computer vision are cited more than other works; NLP is lower among articles and higher among
+preprints.
 \item[RQ3] After controls, gold and green OA are associated with more citations than closed access, also among
 articles alone. The unadjusted negative gap comes partly from the mix of work types. These are associations, not
 effects.
-\item[RQ4] Among the 7,970 works with country data, 24.83\% are international; works without affiliation data are
-unknown, not domestic.
+\item[RQ4] Among the 7,970 works whose status is known, 24.83\% are international; works without complete
+affiliation data are unknown, not domestic. China, the United States and the United Kingdom form the hub of the
+co-affiliation network, and China--United States is the strongest pair (208 works).
 \item[RQ5] The sample's reference lists are too sparse for a reading recommender (median overlap 12.1\%,
-Recall@20 2.53\%), so the idea was dropped.
+Recall@20 2.53\%), so the idea was dropped; an audit of the same data showed that topic classification was
+feasible instead.
 \item[RQ6] OpenAlex topics can serve as silver targets for a bounded classifier, provided the overlap between
 topics, uneven missing abstracts and single primary topic are taken into account. The linear SVM agrees with them
 well (macro-F1 0.8808 on 2024, 0.8698 on 2025), but its false acceptance of about 21\% rules out automatic
@@ -903,6 +1154,22 @@ labeling.
 
 The most suitable use of the model is therefore a support tool: a website that helps students learn about topics,
 find papers, keep a reading list and receive topic suggestions that they confirm themselves.
+
+\section{Lessons learned}
+
+\begin{itemize}
+\item \textbf{State the denominator.} Many numbers here change meaning with their denominator. The international
+share is 24.83\% of the works with a known status but would be 16.5\% of all works; the model is right for 64\% of
+its accepted suggestions but for 95\% of the accepted works known to be in the catalog.
+\item \textbf{Keep the data layers apart.} Population counts, the 12,000-work sample, the expansion for machine
+learning and the store of new works answer different questions. Mixing them would, for example, have turned a
+training set built on purpose into a picture of the field.
+\item \textbf{A negative result is a result.} RQ5 ended in NO-GO, and the audit behind that decision pointed to a
+task the data could support.
+\item \textbf{Freeze before testing.} Fixing the catalog, the model and the threshold before opening the 2025 data
+makes the test credible, even though it means accepting a false-acceptance rate slightly above the target rather
+than tuning it away.
+\end{itemize}
 
 \section{Limits and future work}
 
