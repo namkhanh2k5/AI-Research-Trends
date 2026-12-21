@@ -6,7 +6,7 @@ are built.
 
 | File | What it is |
 |---|---|
-| [english/report/main.pdf](english/report/main.pdf), [main.tex](english/report/main.tex) | The academic report (PDF, 45 pages, and its LaTeX source) |
+| [english/report/main.pdf](english/report/main.pdf), [main.tex](english/report/main.tex) | The academic report (PDF, 46 pages, and its LaTeX source) |
 | [english/slides/AI_Research_Trends_Slides.pptx](english/slides/AI_Research_Trends_Slides.pptx), [.pdf](english/slides/AI_Research_Trends_Slides.pdf) | Slide deck, 28 slides |
 | [presentation/DEMO_SCRIPT.md](presentation/DEMO_SCRIPT.md) | Step-by-step script for the live app demo (in Vietnamese) |
 | [presentation/figures/](presentation/figures/) | App screenshots used in the slides and the report, taken in Chrome on 2026-12-18 |

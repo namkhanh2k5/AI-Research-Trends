@@ -34,5 +34,17 @@
       "retracted": 3
     },
     "now_typed_conference_paper": 400
+  },
+  "conference_papers_outside_the_filter": {
+    "filter": "from_publication_date:2020-01-01,to_publication_date:2025-12-31,primary_topic.subfield.id:1702|1707,type:conference-paper,is_retracted:false",
+    "recount": {
+      "2020": 66451,
+      "2021": 76761,
+      "2022": 80512,
+      "2023": 100387,
+      "2024": 119320,
+      "2025": 141621
+    },
+    "total": 585052
   }
 }
