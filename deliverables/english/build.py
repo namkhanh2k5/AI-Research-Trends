@@ -431,15 +431,15 @@ def build_slides() -> None:
     growth = [("2020", "125,506", "—"), ("2021", "128,893", "+2.70%"), ("2022", "126,189", "−2.10%"),
               ("2023", "145,735", "+15.49%"), ("2024", "178,694", "+22.62%"), ("2025", "232,476", "+30.10%")]
     bottom = table(s, 8.15, 2.4, [1.15, 1.85, 1.65], [("Year", "Works", "Change")] + growth, size=17, row_h=0.38)
-    text(s, 8.1, bottom, 4.75, 1.4, "~ Flat in 2020–2022, then rising. OpenAlex records in our frame, "
-         "not all AI research; late indexing can change them.", size=15)
+    text(s, 8.1, bottom, 4.75, 1.4, "~ OpenAlex records on 19 Oct 2026, not all AI research. Recounted on "
+         "21 Dec: every year is lower (2025: 199,565), but 2025 is still +30.7%.", size=15)
 
     s = deck.slide("EDA: Citations (RQ2)")
     picture(s, "citation_distribution", 0.35, 1.0, 7.5, 5.55)
     text(s, 8.1, 1.0, 4.75, 5.55, ["! 2", "median citations per work (mean 11.24)",
                                    "! 37.75%", "of works have no citations yet",
                                    "# Age drives the counts", "Spearman ρ = 0.297 between age and citations: "
-                                   "a 2025 paper has had months, a 2020 paper five years.",
+                                   "a 2025 paper is about a year old, a 2020 paper about six.",
                                    "~ 12,000-work sample; 90th percentile 23, maximum 4,199."], size=19, gap=2)
 
     s = deck.slide("EDA: Open Access and Citations (RQ3)")
@@ -629,7 +629,7 @@ def build_slides() -> None:
 
     s = deck.slide("Conclusion")
     text(s, *COLS2[0][:1], 1.05, COLS2[0][1], 5.5, [
-        "# The field", "OpenAlex AI/CV output was flat in 2020–2022, then grew; 2025 is 30.1% above 2024.",
+        "# The field", "In our October 2026 snapshot, AI/CV output was flat in 2020–2022, then grew; 2025 is 30.1% above 2024.",
         "# Citations and open access", "Citations are skewed (median 2) and grow with age. After controls, gold "
         "and green OA works are cited more than closed ones, also among articles alone.",
         "# The model", "Linear SVM on TF-IDF: macro-F1 **0.8808** on 2024 and **0.8698** on 2025, run once."],

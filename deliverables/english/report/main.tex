@@ -480,7 +480,7 @@ the model, the only thing we did with the 2025 data was verify their checksums. 
 % ------------------------------------------------------------------ 4
 \chapter{Exploratory Data Analysis}\label{ch:eda}
 
-\section{Growth of the field (RQ1)}
+\section{Growth of the field (RQ1)}\label{sec:growth}
 
 From 2020 to 2022 the number of works per year hardly moved. After that it rose quickly (Table~\ref{tab:growth},
 Figure~\ref{fig:growth}), and 2025 has 30.10\% more works than 2024. Over the whole period the frame grew by 106,970
@@ -492,6 +492,17 @@ We should be clear about what is being counted here. These are OpenAlex records 
 not the same as all AI research in the world. The counts can shift when OpenAlex indexes works late, adds new
 sources or relabels subfields, and some of the growth may come from better coverage instead of more research. The
 table has no growth rate for 2020 because the frame starts in that year.
+
+To see how much this matters, we repeated the count with the same filters on 21 December 2026. Every year now has
+fewer works than in October. The total fell from 937,493 to 769,410 (17.9\% lower), and 2025 fell from 232,476 to
+199,565 (14.2\% lower). We also looked up our 12,000 sampled works again to find out why. Of these, 68.7\% still
+match the frame under the same record. For 18.6\% OpenAlex has changed only the primary subfield, 7.3\% were merged
+into another record or removed, and 4.3\% only have a different work type now, most often conference paper. Other
+works have moved into the frame since October, so the total fell by less than these shares suggest. The
+growth in 2025 is almost the same in the new count (30.7\% against 30.10\%), and so is the pattern of bigger
+increases every year from 2023. The flat start is less certain, because the new counts grow by 6.6\% in 2021 and
+5.8\% in 2022. The older years lost the most works, so the total growth since 2020 also looks larger now (2.16-fold
+against 1.85-fold). The rest of this report keeps the October numbers.
 
 \begin{table}[htbp]
 \centering
@@ -573,8 +584,8 @@ highly cited works pulls the mean far above the median, so for a typical work th
 more informative than the mean.
 
 Older papers have more citations, as one would expect. The Spearman correlation between age and citations is $\rho =
-0.297$ ($p<10^{-200}$, Figure~\ref{fig:age}). A paper from 2025 has had only a few months to be cited, a paper from
-2020 about five years. Raw counts by year therefore mostly show age, and when we compare groups we always hold the
+0.297$ ($p<10^{-200}$, Figure~\ref{fig:age}). When we collected the data, a paper from 2025 had been out for
+about a year and a paper from 2020 for about six years. Raw counts by year therefore mostly show age, and when we compare groups we always hold the
 year fixed.
 
 The type of work makes an even bigger difference (Table~\ref{tab:citetype}). The median preprint has 0 citations,
@@ -721,9 +732,10 @@ mean, so a Poisson model would make the uncertainty look smaller than it is. We 
 $\ln(1+\text{citations})$ and use HC3 standard errors, which remain valid when the residual spread differs between
 groups. The design matrix has full rank (14 of 14 columns) and a condition number of 18.07, so collinearity is not a
 concern. We treat the five OA contrasts as one family of tests and adjust their $p$-values with the
-Benjamini--Hochberg procedure. All five are still below 0.05 after the adjustment. We had also fixed two variants
-before fitting the model, and both point the same way. Using publication age instead of year gives gold +0.506 and
-green +0.196, and fitting the model on the 9,322 articles and reviews only gives gold +0.475 and green +0.119. Work
+Benjamini--Hochberg procedure. All five are still below 0.05 after the adjustment. We also fitted two
+variants of the model, and both point the same way. The analysis plan already asked for a version with only the
+9,322 articles and reviews, which gives gold +0.475 and green +0.119. We added a version that uses publication age
+instead of year, which gives gold +0.506 and green +0.196. Work
 types are looked at in more detail in Section~\ref{sec:robustness}.
 
 \begin{figure}[htbp]
@@ -761,7 +773,7 @@ counts once for each pair (Figure~\ref{fig:network}). Using all works with count
 1,031 linked pairs in 8 connected components, with a density of 0.131. If we keep only works with complete
 affiliations, 118 countries and 945 pairs remain, so leaving out incomplete records changes little. The strongest
 pairs are China--United States (208 works), China--United Kingdom (114), China--Hong Kong (108), United
-Kingdom--United States (88) and Australia--China (85). China, the United States and the United Kingdom are at the
+Kingdom--United States (88), and then Australia--China and China--Singapore (85 each). China, the United States and the United Kingdom are at the
 center of the network. This fits earlier findings that international co-authorship is concentrated around a few
 large countries~\cite{wagner2005}. The institution network is much sparser, with 5,872 institutions, 18,179 pairs,
 1,156 components and a density of 0.001. A sample of 12,000 works is simply too small to say much about links
@@ -1149,7 +1161,8 @@ confidence intervals.}
 \paragraph{Data.} Our sample was drawn through an API, so its selection probabilities are not guaranteed. The topic
 mix matches the population, but we could not check other variables. Missing abstracts leave less data for both the
 label analysis and the model, and since no preprint has an FWCI, FWCI comparisons are limited to articles and
-reviews. OpenAlex also changes over time, so every number in this report is a snapshot.
+reviews. OpenAlex also changes over time, so every number in this report is a snapshot. When we counted
+again two months later, the frame was 17.9\% smaller (Section~\ref{sec:growth}).
 
 \paragraph{Inference.} The OA analysis uses observational data, so it shows associations and cannot identify causal
 effects. The international share only makes sense for works with affiliation data.
@@ -1166,9 +1179,9 @@ any later change to the model will need a new evaluation period.
 \section{Answers to the research questions}\label{sec:answers}
 
 \begin{description}[leftmargin=1.2cm,style=nextline]
-\item[RQ1] The number of AI/CV works in our OpenAlex frame was flat from 2020 to 2022 and grew strongly from 2023
-on. Over the five years it rose by 85.23\%, or 13.12\% a year, and 2025 alone had 30.10\% more works than 2024. Of
-the five topic groups we followed, multimodal applications (7.2-fold) and explainable AI (4.1-fold) grew fastest.
+\item[RQ1] In our October 2026 snapshot, the number of AI/CV works was flat from 2020 to 2022 and grew strongly from
+2023 on. Over the five years it rose by 85.23\%, or 13.12\% a year, and 2025 alone had 30.10\% more works than 2024. A recount in
+December gave lower totals but almost the same growth for 2025. Of the five topic groups we followed, multimodal applications (7.2-fold) and explainable AI (4.1-fold) grew fastest.
 \item[RQ2] Citations are very skewed, with a median of 2 and 37.75\% of works uncited. They rise with age and are
 much lower for preprints (median 0) than for articles (median 2). With year, type and subfield held fixed,
 explainable AI, multimodal learning, reinforcement learning and computer vision are cited more than other works. NLP
@@ -1683,7 +1696,7 @@ application shell, Paper Explorer, Reading List and similar papers in Classify; 
 \midrule
 \textbf{Statistical analysis (RQ1--RQ4)}\newline Trần Nam Khánh\newline 20235956 &
 Trends by year and topic; citation impact by field; open access and citations with OLS and HC3 errors;
-institution and country collaboration; Spearman tests with Benjamini--Hochberg correction; publication figures;
+institution and country collaboration; Spearman correlation of age and citations; Benjamini--Hochberg correction for the OA tests; publication figures;
 sensitivity of RQ2--RQ3 by work type; build script for the slides and report figures. App: Home and the RQ1--RQ4
 tabs of Landscape. &
 2.2--2.4, 4.1--4.4, 6.6\\

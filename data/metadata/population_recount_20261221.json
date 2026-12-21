@@ -1,0 +1,38 @@
+{
+  "purpose": "Recount of the study population two months after the study snapshot; the study keeps its October numbers.",
+  "retrieved_at_utc": "2026-12-21T14:56:57.024523+00:00",
+  "filter": "from_publication_date:2020-01-01,to_publication_date:2025-12-31,primary_topic.subfield.id:1702|1707,type:article|review|preprint,is_retracted:false",
+  "group_by": "publication_year",
+  "study_counts_20261019": {
+    "2020": 125506,
+    "2021": 128893,
+    "2022": 126189,
+    "2023": 145735,
+    "2024": 178694,
+    "2025": 232476
+  },
+  "recount": {
+    "2020": 92514,
+    "2021": 98660,
+    "2022": 104399,
+    "2023": 121560,
+    "2024": 152712,
+    "2025": 199565
+  },
+  "study_total": 937493,
+  "recount_total": 769410,
+  "sample_lookup": {
+    "sample_run": "stratified_20261019T155909Z",
+    "works": 12000,
+    "status": {
+      "still_in_frame": 8243,
+      "only_subfield_changed": 2227,
+      "merged_or_removed": 875,
+      "only_work_type_changed": 519,
+      "subfield_and_type_changed": 85,
+      "publication_year_outside_2020_2025": 48,
+      "retracted": 3
+    },
+    "now_typed_conference_paper": 400
+  }
+}
