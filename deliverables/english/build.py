@@ -62,8 +62,9 @@ TASKS = [
      "works, sample representativeness", "2.1, 3.1–3.3"),
     (3, "Preprocessing and search", "Eight Parquet tables, data quality, data dictionary, paper search and its "
      "evaluation, app shell, CI, live demo", "3.4–3.5, Ch. 8"),
-    (0, "Statistical analysis (RQ1–RQ4)", "Trends, citations, OA regression, collaboration network, "
-     "sensitivity by work type, slide build script", "2.2–2.4, 4.1–4.4, 6.6"),
+    (0, "Statistical analysis (RQ1–RQ4)", "Trends, citations, OA regression (HC3, Benjamini–Hochberg), "
+     "collaboration network, sensitivity by work type, "
+     "Home and RQ1–RQ4 app pages", "2.2–2.4, 4.1–4.4, 6.6"),
     (2, "References and topic labels (RQ5–RQ6)", "Reference coverage test (NO-GO), label reliability and "
      "drift, the 14-topic catalog", "2.5, 4.5–4.6"),
     (1, "Classification model", "Training expansion, time split, model comparison, reject option, 2025 test, "
