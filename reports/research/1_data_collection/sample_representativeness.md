@@ -34,6 +34,29 @@ chance. Outside the interval: Generative Adversarial Networks and Image Synthesi
 
 ![Sample estimate and population share by topic](figures/sample_representativeness.png)
 
+## Year by year
+
+The same comparison inside each year, where the sample is one draw of a fixed size. Each year has
+fewer works than the pooled sample, so its intervals are wider.
+
+**Result:** 111 of 114 population shares lie inside the
+year's 95% interval; about 5.7 misses are expected by chance.
+
+| Year | Inside |
+|---|---:|
+| 2020 | 19 of 19 |
+| 2021 | 17 of 19 |
+| 2022 | 19 of 19 |
+| 2023 | 19 of 19 |
+| 2024 | 19 of 19 |
+| 2025 | 18 of 19 |
+
+Outside the interval:
+
+- Sentiment Analysis and Opinion Mining, 2021: sample 3.70%, population 2.73% (+0.97 points)
+- Multimodal machine learning applications, 2021: sample 1.15%, population 1.81% (-0.66 points)
+- Multimodal machine learning applications, 2025: sample 6.55%, population 5.58% (+0.97 points)
+
 ## How to read this
 
 - The population side is a full count from OpenAlex aggregates: 14 catalogue topics by primary

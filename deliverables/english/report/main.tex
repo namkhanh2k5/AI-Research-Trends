@@ -375,8 +375,30 @@ five OpenAlex topic groups (by any topic of a work). For 18 of these 19 comparis
 inside the 95\% confidence interval of the sample estimate (Figure~\ref{fig:representativeness}). All gaps are
 smaller than 0.5 percentage points, and the largest is for Advanced Neural Network Applications (+0.41 points). The
 one share outside its interval is Generative Adversarial Networks and Image Synthesis (+0.31 points). With 19
-comparisons, about one miss like this is expected by chance, so we see no real topic skew in the sample. We could
-not run the same check for work type, subfield or OA status, because we never collected population counts for them.
+comparisons, about one miss like this is expected by chance, so we see no real topic skew in the sample.
+
+The pooled check could hide a skew in single years that cancels out over the period, so we also ran it year by year:
+19 topics and groups in each of six years, 114 comparisons in total. Within a year the sample is one draw of a fixed
+size, so each interval is simply $p \pm 1.96\sqrt{p(1-p)/n}$. It is wider than the pooled one because a year holds
+only 1,607 to 2,976 works. For 111 of the 114 comparisons, the population share falls inside the interval
+(Table~\ref{tab:repyear}). At the 95\% level about six misses are expected by chance, and we found three: Sentiment
+Analysis and Opinion Mining in 2021 (+0.97 points), and multimodal machine learning applications in 2021
+($-0.66$ points) and 2025 (+0.97 points). None of them repeats across years in the same direction. We could not run
+either check for work type, subfield or OA status, because we never collected population counts for them.
+
+\begin{table}[htbp]
+\centering
+\caption{Year-by-year representativeness check: population shares inside the 95\% interval of the sample share.}
+\label{tab:repyear}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Year & 2020 & 2021 & 2022 & 2023 & 2024 & 2025 & Total\\
+\midrule
+Sampled works & 1,607 & 1,650 & 1,615 & 1,865 & 2,287 & 2,976 & 12,000\\
+Inside the interval & 19/19 & 17/19 & 19/19 & 19/19 & 19/19 & 18/19 & 111/114\\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \begin{figure}[htbp]
 \centering

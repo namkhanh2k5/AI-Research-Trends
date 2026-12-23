@@ -9,7 +9,7 @@ slides on 2026-12-19.
 | File | What it is |
 |---|---|
 | [slides/AI_Research_Trends_Slides.pptx](slides/AI_Research_Trends_Slides.pptx), [.pdf](slides/AI_Research_Trends_Slides.pdf) | 28 slides |
-| [report/main.tex](report/main.tex), [main.pdf](report/main.pdf) | The report in LaTeX (XeLaTeX) and the compiled PDF, 46 pages |
+| [report/main.tex](report/main.tex), [main.pdf](report/main.pdf) | The report in LaTeX (XeLaTeX) and the compiled PDF, 47 pages |
 | [report/figures/](report/figures/) | Figures the report uses, copied from `reports/` by `build.py` |
 | [template/](template/) | Slide backgrounds and the BK logo |
 | [build.py](build.py) | Rebuilds the slides and copies the report figures |

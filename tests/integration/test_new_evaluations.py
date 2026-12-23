@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from ai_research_trends.analysis.sample_representativeness import analyse, load_inputs
+from ai_research_trends.analysis.sample_representativeness import analyse, analyse_by_year, load_inputs
 
 ROOT = Path(__file__).resolve().parents[2]
 COLLECTION = ROOT / "reports/research/1_data_collection"
@@ -25,6 +25,11 @@ def test_representativeness_report_matches_a_fresh_run(require_lfs):
     text = (COLLECTION / "sample_representativeness.md").read_text()
     assert f"for {int(fresh.within_interval.sum())} of 19 topics" in text
     assert (COLLECTION / "figures/sample_representativeness.png").stat().st_size > 10_000
+    by_year = analyse_by_year(load_inputs(ROOT))
+    published_by_year = pd.read_csv(COLLECTION / "sample_representativeness_by_year.csv")
+    assert len(by_year) == len(published_by_year) == 19 * 6
+    assert by_year.within_interval.tolist() == published_by_year.within_interval.tolist()
+    assert f"{int(by_year.within_interval.sum())} of 114 population shares" in text
 
 
 def test_search_quality_report_agrees_with_its_json():

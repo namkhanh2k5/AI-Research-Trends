@@ -424,7 +424,9 @@ def build_slides() -> None:
         "# Every gap under 0.5 points", "The largest is Advanced Neural Network Applications, **+0.41** points.",
         "# One miss, as chance predicts", "Generative Adversarial Networks lies outside (+0.31 points). "
         "With 19 comparisons, about one miss is expected.",
-        "~ Checks the topic mix only. Type, subfield and OA were not counted for the population."], size=19)
+        "# Year by year: 111 of 114", "The same check inside each year: 19/19 in 2020, 2022, 2023 and 2024, "
+        "17/19 in 2021, 18/19 in 2025. About six misses are expected; we found three.",
+        "~ Checks the topic mix only. Type, subfield and OA were not counted for the population."], size=17)
 
     s = deck.slide("EDA: Growth of the Field (RQ1)")
     picture(s, "population_counts", 0.35, 1.0, 7.5, 5.55)

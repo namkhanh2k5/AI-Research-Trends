@@ -97,7 +97,8 @@ def load_inputs(root: Path) -> dict[str, pd.DataFrame]:
     }
 
 
-def analyse(inputs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+def _comparisons(inputs: dict[str, pd.DataFrame]):
+    """Sample sizes, population sizes and the two (hits, counts, labels, definition) comparisons."""
     works = inputs["works"]
     population = inputs["population"]
     population_n = population[population.series.eq(POPULATION_SERIES)].set_index("year").work_count.sort_index()
@@ -109,8 +110,6 @@ def analyse(inputs: dict[str, pd.DataFrame]) -> pd.DataFrame:
                   .dropna(subset=["group"]).groupby(["group", "publication_year"]).size()
                   .rename("hits").reset_index().rename(columns={"publication_year": "year"}))
     topic_population = inputs["topic_population"].rename(columns={"topic_id": "group"})
-    topics = compare(topic_hits, topic_population[["group", "year", "work_count"]], sample_n, population_n,
-                     topic_labels, "primary topic")
 
     native = inputs["categories"]
     native = native[native.analytical_layer.eq("openalex_native")].merge(works, on="work_id")
@@ -120,9 +119,47 @@ def analyse(inputs: dict[str, pd.DataFrame]) -> pd.DataFrame:
     group_population = population[population.series.str.endswith(suffix) & population.series.ne(POPULATION_SERIES)]
     group_population = group_population.assign(group=group_population.series.str.removesuffix(suffix))
     group_labels = {g: g.replace("_", " ").capitalize().replace(" ai", " AI") for g in group_population.group.unique()}
-    groups = compare(group_hits, group_population[["group", "year", "work_count"]], sample_n, population_n,
-                     group_labels, "any topic (topic group)")
-    return pd.concat([topics, groups], ignore_index=True)
+    return sample_n, population_n, [
+        (topic_hits, topic_population[["group", "year", "work_count"]], topic_labels, "primary topic"),
+        (group_hits, group_population[["group", "year", "work_count"]], group_labels, "any topic (topic group)"),
+    ]
+
+
+def analyse(inputs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    sample_n, population_n, parts = _comparisons(inputs)
+    return pd.concat([compare(h, c, sample_n, population_n, labels, d) for h, c, labels, d in parts],
+                     ignore_index=True)
+
+
+def compare_by_year(hits: pd.DataFrame, population_counts: pd.DataFrame, sample_n: pd.Series,
+                    population_n: pd.Series, labels: dict[str, str], definition: str) -> pd.DataFrame:
+    """One row per group and year: the year's population share against the year's sample share.
+
+    Inside one year the sample is a single draw, so the interval is p +/- 1.96 * sqrt(p(1-p)/n).
+    """
+    rows = []
+    for group in sorted(population_counts.group.unique(), key=lambda g: labels.get(g, g)):
+        counts = population_counts[population_counts.group.eq(group)].set_index("year").work_count
+        found = hits[hits.group.eq(group)].set_index("year").hits
+        for year, n in sample_n.items():
+            k = int(found.get(year, 0))
+            p = k / n
+            se = math.sqrt(p * (1 - p) / n)
+            truth = float(counts.get(year, 0) / population_n.loc[year])
+            low, high = p - Z * se, p + Z * se
+            rows.append({
+                "group": group, "label": labels.get(group, group), "definition": definition, "year": int(year),
+                "population_share": truth, "sample_works": k, "sample_share": p,
+                "ci_low": max(low, 0.0), "ci_high": high, "difference_points": 100 * (p - truth),
+                "within_interval": bool(low <= truth <= high),
+            })
+    return pd.DataFrame(rows)
+
+
+def analyse_by_year(inputs: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    sample_n, population_n, parts = _comparisons(inputs)
+    return pd.concat([compare_by_year(h, c, sample_n, population_n, labels, d) for h, c, labels, d in parts],
+                     ignore_index=True)
 
 
 def figure(table: pd.DataFrame, path: Path) -> None:
@@ -144,7 +181,7 @@ def figure(table: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
-def report(table: pd.DataFrame, figure_name: str) -> str:
+def report(table: pd.DataFrame, figure_name: str, by_year: pd.DataFrame) -> str:
     inside = int(table.within_interval.sum())
     worst = table.loc[table.difference_points.abs().idxmax()]
     outside = ", ".join(table.loc[~table.within_interval, "label"]) or "none"
@@ -173,6 +210,25 @@ def report(table: pd.DataFrame, figure_name: str) -> str:
         "",
         f"![Sample estimate and population share by topic]({figure_name})",
         "",
+        "## Year by year",
+        "",
+        "The same comparison inside each year, where the sample is one draw of a fixed size. Each year has",
+        "fewer works than the pooled sample, so its intervals are wider.",
+        "",
+        f"**Result:** {int(by_year.within_interval.sum())} of {len(by_year)} population shares lie inside the",
+        f"year's 95% interval; about {0.05 * len(by_year):.1f} misses are expected by chance.",
+        "",
+        "| Year | Inside |",
+        "|---|---:|",
+    ]
+    for year, part in by_year.groupby("year"):
+        lines.append(f"| {year} | {int(part.within_interval.sum())} of {len(part)} |")
+    lines += ["", "Outside the interval:", ""]
+    for row in by_year[~by_year.within_interval].itertuples():
+        lines.append(f"- {row.label}, {row.year}: sample {100 * row.sample_share:.2f}%, population "
+                     f"{100 * row.population_share:.2f}% ({row.difference_points:+.2f} points)")
+    lines += [
+        "",
         "## How to read this",
         "",
         "- The population side is a full count from OpenAlex aggregates: 14 catalogue topics by primary",
@@ -194,14 +250,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path("."), help="Repository root")
     parser.add_argument("--output", type=Path, default=OUTPUT, help="Report folder, relative to the root")
     args = parser.parse_args(argv)
-    table = analyse(load_inputs(args.root))
+    inputs = load_inputs(args.root)
+    table, by_year = analyse(inputs), analyse_by_year(inputs)
     output = args.root / args.output
     (output / "figures").mkdir(parents=True, exist_ok=True)
     table.to_csv(output / "sample_representativeness.csv", index=False, float_format="%.6f")
+    by_year.to_csv(output / "sample_representativeness_by_year.csv", index=False, float_format="%.6f")
     figure(table, output / "figures" / "sample_representativeness.png")
-    (output / "sample_representativeness.md").write_text(report(table, "figures/sample_representativeness.png"))
+    (output / "sample_representativeness.md").write_text(
+        report(table, "figures/sample_representativeness.png", by_year))
     inside = int(table.within_interval.sum())
-    print(f"{inside}/{len(table)} population shares inside the sample's 95% interval; wrote {output}")
+    print(f"{inside}/{len(table)} population shares inside the sample's 95% interval "
+          f"({int(by_year.within_interval.sum())}/{len(by_year)} year by year); wrote {output}")
     return 0
 
 
