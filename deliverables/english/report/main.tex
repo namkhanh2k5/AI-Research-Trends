@@ -265,7 +265,7 @@ before the test, run the test once and show the uncertainty with bootstrap inter
 % ------------------------------------------------------------------ 3
 \chapter{Data}\label{ch:data}
 
-\section{Study frame}
+\section{Study frame}\label{sec:frame}
 
 We count a work as part of the study when it meets four conditions:
 \begin{itemize}
@@ -295,7 +295,7 @@ request. Group-by queries give counts over the whole frame, per year and per top
 \node[src] (pop) {\textbf{Population counts}\\ group-by queries: works per year and per topic};
 \node[src, below=of pop] (sam) {\textbf{Stratified sample}\\ 12,000 works allocated to years};
 \node[src, below=of sam] (exp) {\textbf{ML expansion}\\ 2,515 works from 2020--2023, training only};
-\node[core, right=of sam] (col) {\textbf{Collector}\\[2pt] API key, rate limit, cursor paging, retries};
+\node[core, right=of sam] (col) {\textbf{Collector}\\[2pt] API key, rate limit, paged requests, retries};
 \node[src, right=of col, text width=4.1cm] (raw) {\textbf{Verified raw store}\\ 123 pages saved verbatim,
   manifest, SHA-256 per file};
 \node[src, below=of raw, text width=4.1cm] (pq) {\textbf{Eight Parquet tables}\\ keyed by Work ID};
@@ -310,12 +310,70 @@ any processing.}
 \label{fig:pipeline}
 \end{figure}
 
-\paragraph{Collector.} The collector calls the OpenAlex API with our key, stays within the rate limits, follows the
-cursor from page to page and retries a request when it fails. Every response page is saved exactly as it arrived.
+\paragraph{Collector.} The collector calls the OpenAlex API with our key, stays within the rate limits, asks for the
+pages of a result one at a time and retries a request when it fails. Every response page is saved exactly as it arrived.
 Next to the pages it writes a manifest with the filters, the random seed, the time and the page count, plus a
 SHA-256 checksum for each file. The production run gave 123 pages and 12,000 unique Work IDs, and all raw files
 still match their checksums. We never overwrite a finished run. Later collections go into new folders, so it is
 always clear where the original sample came from.
+
+\paragraph{One request and one record.} Each year of the sample is one request to the \texttt{/works} endpoint of
+OpenAlex. For 2024 it looks like this:
+{\footnotesize
+\begin{verbatim}
+GET https://api.openalex.org/works
+    ?filter=from_publication_date:2024-01-01,to_publication_date:2024-12-31,
+            primary_topic.subfield.id:1702|1707,type:article|review|preprint,
+            is_retracted:false
+    &sample=2287&seed=20253043&per_page=100&page=1        (pages 1 to 23)
+\end{verbatim}}
+\noindent The filter is the study frame of Section~\ref{sec:frame}, limited to one year. The parameter
+\texttt{sample} asks OpenAlex for a random set of 2,287 works, which is the sample size of 2024 in
+Table~\ref{tab:sample}, and \texttt{seed} makes the draw repeatable. Each year has its own seed, 20251019 plus the
+year. With 100 works per page, the 2024 draw takes 23 pages and the whole sample 123. Figure~\ref{fig:rawrecord}
+follows one of the sampled works from the raw response to the tables described in Section~\ref{sec:prep}.
+
+\begin{figure}[htbp]
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.5\textwidth}L@{}}
+\toprule
+Raw JSON returned by OpenAlex (shortened) & After preparation\\
+\midrule
+\texttt{"id": "https://openalex.org/W4390613510"} & \texttt{work\_id}, the key that links the eight tables\\
+\addlinespace
+\texttt{"type": "article",} \texttt{"publication\_date": "2024-01-01"} & \texttt{work\_type} = article,
+\texttt{publication\_year} = 2024; stratum 2024 with nominal weight 78.135\\
+\addlinespace
+\texttt{"primary\_topic": \{"id": ".../T10052", "subfield": \{"id": ".../1707"\}\}} & \texttt{primary\_topic\_id} =
+T10052 (Medical Image Segmentation Techniques), the label the classifier learns; \texttt{primary\_subfield\_id} =
+1707\\
+\addlinespace
+\texttt{"topics": [\{"id": ".../T10052", "score": 0.9937\}, \dots]} & three rows in \texttt{work\_topics}, each with
+its rank and score\\
+\addlinespace
+\texttt{"open\_access": \{"is\_oa": true, "oa\_status": "gold"\}} & \texttt{oa\_status} = gold\\
+\addlinespace
+\texttt{"cited\_by\_count": 19, "fwci": 2.6734} & \texttt{cited\_by\_count} = 19, \texttt{log1p\_citations} =
+$\ln 20 = 2.996$, \texttt{has\_fwci} = true\\
+\addlinespace
+\texttt{"authorships": [\{"countries": ["CN"], "institutions": [\{"display\_name": "Huazhong University of Science
+and Technology", "country\_code": "CN"\}]\}, \dots]} & six rows in \texttt{authorships}, two in
+\texttt{work\_institutions} (this university and Hubei Cancer Hospital) and one in \texttt{work\_countries} (CN);
+every author has a country, so the work counts as single-country\\
+\addlinespace
+\texttt{"abstract\_inverted\_index": \{"Introduction:": [0], "Currently,": [1], "the": [2, 9, 23, \dots],
+"incidence": [3], \dots\}} & \texttt{abstract} = ``Introduction: Currently, the incidence of liver cancer is on the
+rise annually\dots'' (338 words), rebuilt by putting each word back at its positions\\
+\addlinespace
+\texttt{"referenced\_works": [".../W1514535095", \dots]} (36 IDs) & 36 rows in \texttt{references}; one of the cited
+works is also in the sample\\
+\bottomrule
+\end{tabularx}
+\caption{One sampled work, a 2024 article on liver-tumor segmentation (W4390613510), as OpenAlex returned it and
+after preparation. The JSON is shortened, and ``\dots'' stands for omitted entries.}
+\label{fig:rawrecord}
+\end{figure}
 
 \paragraph{Checks.} Before the real collection we tried the same filters twice, once in a small end-to-end test with
 180 works (9 pages) and once in the aggregate run (12 queries). The production collection itself took 4 minutes 31
@@ -436,7 +494,7 @@ title, abstract & Text input of the classifier\\
 \end{tabularx}
 \end{table}
 
-\section{Data preparation}
+\section{Data preparation}\label{sec:prep}
 
 \paragraph{Eight tables.} OpenAlex returns nested JSON, which is awkward to analyze directly, so we flatten it into
 eight Parquet tables. The main one, \texttt{works}, has one row per Work ID. Six link tables hold the many-to-many
@@ -597,7 +655,7 @@ with the OpenAlex topics.
 \source{OpenAlex aggregate queries.}
 \end{figure}
 
-\section{Citations (RQ2)}
+\section{Citations (RQ2)}\label{sec:citations}
 
 In the 12,000-work sample the median work has 2 citations, while the mean is 11.24. The interquartile range is 8,
 the 90th and 95th percentiles are 23 and 42, and the most cited work has 4,199 citations. Of all works, 37.75\% have
@@ -722,6 +780,21 @@ main model keeps the six OA statuses apart and controls for year, work type and 
 (Table~\ref{tab:oa}, Figure~\ref{fig:oa}). In this model gold and green OA are associated with more citations than
 closed access, and bronze and diamond with fewer.
 
+\paragraph{The main model.} Written out for a work $i$ with $c_i$ citations, the main model is
+\begin{equation}\label{eq:ols}
+\ln(1+c_i)=\beta_0+\sum_{s}\beta_s\,\mathrm{OA}_{s,i}+\sum_{y=2021}^{2025}\gamma_y\,\mathrm{Year}_{y,i}
++\delta_1\,\mathrm{Preprint}_i+\delta_2\,\mathrm{Review}_i+\theta\,\mathrm{CV}_i+\varepsilon_i ,
+\end{equation}
+where $s$ runs over gold, green, hybrid, bronze and diamond. Every variable on the right is a dummy that is 1 when the
+work belongs to that group and 0 otherwise. Closed access, the year 2020, articles and subfield 1702 (AI) are the
+reference groups and get no dummy of their own. The intercept $\beta_0$ is therefore the expected $\ln(1+c)$ of a
+closed AI article from 2020. Its estimate is 1.802, a geometric mean of about $e^{1.802}-1\approx5$ citations. Each
+$\beta_s$ says how far works with OA status $s$ lie above or below closed works of the same year, type and subfield.
+Counting the terms gives $1+5+5+2+1=14$ parameters, and Table~\ref{tab:fullols} in Appendix~\ref{app:supplementary}
+lists all of them. The unadjusted model keeps only the intercept and a single dummy for any form of OA. The topic
+comparison of RQ2 (Table~\ref{tab:topiccite}) uses the same right-hand side, except that one dummy for the topic group
+takes the place of the five OA dummies.
+
 \begin{table}[htbp]
 \centering
 \caption{Adjusted OA coefficients against closed access, $\ln(1+\text{citations})$ scale, $n=12{,}000$.}
@@ -749,13 +822,40 @@ making a paper open access would raise its citations. Bronze and diamond works s
 model does not tell us why, and the venues behind these statuses may differ from closed venues in ways our controls
 do not capture.
 
-\paragraph{Model choice and checks.} Citation counts are heavily overdispersed. Their variance is 409.8 times their
-mean, so a Poisson model would make the uncertainty look smaller than it is. We therefore fit OLS on
-$\ln(1+\text{citations})$ and use HC3 standard errors, which remain valid when the residual spread differs between
-groups. The design matrix has full rank (14 of 14 columns) and a condition number of 18.07, so collinearity is not a
-concern. We treat the five OA contrasts as one family of tests and adjust their $p$-values with the
-Benjamini--Hochberg procedure. All five are still below 0.05 after the adjustment. We also fitted two
-variants of the model, and both point the same way. The analysis plan already asked for a version with only the
+\paragraph{Estimation and uncertainty.} Citation counts are heavily overdispersed. Their variance is 409.8 times
+their mean, so a Poisson model would make the uncertainty look smaller than it is. We therefore fit OLS on
+$\ln(1+c)$. With $X$ the $12{,}000\times14$ matrix that holds a column of ones and the dummies of
+Equation~\eqref{eq:ols}, and $y$ the vector of $\ln(1+c_i)$, the estimates are $\hat\beta=(X^\top X)^{-1}X^\top y$.
+The matrix has full rank (14 of 14 columns) and a condition number of 18.07, so collinearity is not a concern.
+
+The usual OLS standard errors assume that the residuals spread equally for all works. Here they do not: the size of
+a residual has a Spearman correlation of 0.39 with the fitted value. HC3 drops this assumption~\cite{mackinnon1985}:
+\begin{equation}\label{eq:hc3}
+\widehat{\mathrm{Var}}_{\mathrm{HC3}}(\hat\beta)=(X^\top X)^{-1}\,X^\top
+\operatorname{diag}\!\left(\frac{e_i^2}{(1-h_{ii})^2}\right)X\,(X^\top X)^{-1},
+\end{equation}
+where $e_i$ is the residual of work $i$ and $h_{ii}$ its leverage, the $i$-th diagonal entry of
+$X(X^\top X)^{-1}X^\top$. Works in small groups, such as the 57 reviews, have a high leverage, and dividing by
+$(1-h_{ii})^2$ keeps them from making the intervals too narrow. The standard error (SE) of a coefficient is the
+square root of its diagonal entry in Equation~\eqref{eq:hc3}. The 95\% interval is $\hat\beta\pm1.96\,\mathrm{SE}$,
+and the $p$-value comes from $z=\hat\beta/\mathrm{SE}$ and the normal distribution. For gold, $\hat\beta=0.463$ and
+$\mathrm{SE}=0.035$, which gives the interval $[0.396, 0.531]$ in Table~\ref{tab:oa}, or $[1.49, 1.70]$ after taking
+$e^{\beta}$.
+
+We treat the five OA contrasts as one family of tests. The Benjamini--Hochberg procedure~\cite{benjamini1995} sorts
+their $p$-values, $p_{(1)}\le\dots\le p_{(5)}$, and replaces each with
+\begin{equation}
+q_{(k)}=\min_{j\ge k}\frac{5\,p_{(j)}}{j}.
+\end{equation}
+If we call every contrast with $q<0.05$ significant, the expected share of false findings among them stays at 5\% or
+below. All five contrasts pass this bar. The largest $q$ is 0.019, for hybrid OA.
+
+The main model explains 22.3\% of the variance of $\ln(1+c)$ ($R^2=0.223$), against 1.2\% for the unadjusted
+model. Its largest coefficients belong to the controls. A work from 2025 lies 0.992 below a work from 2020 and a
+preprint 0.952 below an article, which matches what Section~\ref{sec:citations} found about age and work type. The
+remaining variation comes from differences between single works that the model does not see.
+
+We also fitted two variants of the model, and both point the same way. The analysis plan already asked for a version with only the
 9,322 articles and reviews, which gives gold +0.475 and green +0.119. We added a version that uses publication age
 instead of year, which gives gold +0.506 and green +0.196. Work
 types are looked at in more detail in Section~\ref{sec:robustness}.
@@ -937,7 +1037,7 @@ Abstracts missing for 21\% of works & Require title and abstract; compare each i
 % ------------------------------------------------------------------ 5
 \chapter{Modeling Approach and Evaluation}\label{ch:model}
 
-\section{Task, inputs and labels}
+\section{Task, inputs and labels}\label{sec:task}
 
 The model takes the title and abstract of a paper and returns the three most likely of the 14 topics. It also
 returns a state that says how far the suggestion can be trusted. The label it learns is the OpenAlex primary topic.
@@ -949,21 +1049,104 @@ They are the in-catalog part of 7,002 eligible training records.
 outside the catalog, and we use them to set and check the reject option.
 \item Test: 2,318 eligible works from 2025, 831 of them in the catalog.
 \end{itemize}
-A work needs both a title and an abstract to be eligible. As features we use TF-IDF weights of word unigrams and
-bigrams, with \texttt{min\_df}~=~2, at most 50,000 features and sublinear term frequency. The vectorizer sits inside
-the pipeline, so it is refitted in each training fold and never sees validation text. We deliberately leave out
-citation counts, journals, years, identifiers and OpenAlex scores. The tool is meant for new drafts, and a draft has
-none of these.
+Figure~\ref{fig:split} shows how each year is used. A work needs both a title and an abstract to be eligible.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=4mm and 5mm,
+  yr/.style={fill=navy, text=white, rounded corners=2pt, align=center, text width=4.2cm, inner sep=4pt,
+             font=\small\bfseries},
+  box/.style={draw=navy!35, fill=navy!6, rounded corners=2pt, align=left, text width=4.2cm, inner sep=4pt,
+              font=\footnotesize},
+  half/.style={draw=navy!35, fill=white, rounded corners=2pt, align=left, text width=2.0cm, inner sep=3pt,
+               font=\footnotesize},
+  arr/.style={-{Stealth[length=2mm]}, thick, navy}]
+\node[yr] (y1) {2020--2023: training};
+\node[yr, right=of y1] (y2) {2024: development};
+\node[yr, right=of y2] (y3) {2025: test};
+\node[box, below=of y1] (b1) {3,355 in-catalog works (1,717 from the sample, 1,638 from the expansion).\\[2pt]
+  Three grouped folds pick the hyperparameter; the final model is then fitted on all of them.};
+\node[box, below=of y2] (b2) {1,843 eligible works. The 681 in the catalog select the model.\\[2pt]
+  Split by version group for the reject option:};
+\node[half, below=2mm of b2.south west, anchor=north west] (cal) {\textbf{738} for\\ calibration:\\ set the
+  threshold};
+\node[half, below=2mm of b2.south east, anchor=north east] (eva) {\textbf{1,105} for\\ evaluation:\\ 408 inside,\\
+  697 outside};
+\node[box, below=of y3] (b3) {2,318 eligible works, 831 in the catalog.\\[2pt]
+  Model, catalog and threshold frozen first; run once.};
+\draw[arr] (y1) -- (y2);
+\draw[arr] (y2) -- (y3);
+\end{tikzpicture}
+\caption{Use of each publication year in the topic classifier. Version groups never cross a boundary.}
+\label{fig:split}
+\end{figure}
+
+The input text is the title and the abstract joined by a line break, after Unicode normalization and with runs of
+white space collapsed. The vectorizer lowercases this text and splits it into words of at least two letters or
+digits. Every word and every pair of adjacent words (unigrams and bigrams) that occurs in at least two training
+documents (\texttt{min\_df}~=~2) can become a feature, and the 50,000 most frequent are kept. The weight of term $t$
+in document $d$ is
+\begin{equation}
+w_{t,d}=\bigl(1+\ln \mathrm{tf}_{t,d}\bigr)\cdot\Bigl(\ln\frac{1+N}{1+\mathrm{df}_t}+1\Bigr),
+\end{equation}
+where $\mathrm{tf}_{t,d}$ is how often $t$ occurs in $d$, $N$ is the number of training documents and
+$\mathrm{df}_t$ is the number of them that contain $t$. The logarithm on the term frequency (sublinear tf) stops a
+word that appears ten times from counting ten times as much, and the second factor lowers the weight of words that
+appear in most papers. Each document vector is finally scaled to length 1. The vectorizer sits inside the pipeline,
+so it is refitted in each training fold and never sees validation text. We deliberately leave out citation counts,
+journals, years, identifiers and OpenAlex scores. The tool is meant for new drafts, and a draft has none of these.
 
 \section{Baselines and learners}
 
 We used two simple baselines to see what a model has to beat. The majority-class baseline always predicts the most
 common topic. The description-match baseline compares the TF-IDF vector of a paper with the official description of
 each topic, so it needs no training at all. Against these we trained three supervised learners, each once on the
-original data and once on the expanded data. They are Complement Naive Bayes with \texttt{alpha} $\in\{0.5, 1, 2\}$,
-logistic regression with $C\in\{0.3, 1, 3\}$ and a linear SVM with the same values of $C$. We picked the
-hyperparameters with three-fold \texttt{StratifiedGroupKFold} on 2020--2023, which keeps each version group inside
-one fold.
+original data and once on the expanded data.
+\begin{itemize}
+\item Complement Naive Bayes estimates, for each topic, how often each term appears in the documents of all
+\emph{other} topics, and picks the topic whose complement fits the document worst~\cite{rennie2003}. Its smoothing
+parameter $\alpha$ is added to every term count.
+\item Logistic regression models the probability of each topic with a softmax over linear scores and is fitted by
+maximum likelihood with an L2 penalty.
+\item The linear SVM learns one scoring function $f_k(x)=\mathbf{w}_k^\top x+b_k$ per topic, each separating topic
+$k$ from all others with the squared hinge loss and an L2 penalty. It predicts the topic with the largest score.
+\end{itemize}
+For the two linear models, $C$ is the inverse strength of the penalty, so a smaller $C$ means a simpler model. We
+picked $\alpha$ or $C$ with a grid search scored by macro-F1, using three-fold \texttt{StratifiedGroupKFold} on
+2020--2023, which keeps each version group inside one fold. Table~\ref{tab:learners} lists the settings and the
+cross-validated scores.
+
+\begin{table}[htbp]
+\centering
+\caption{The three learners. Every pipeline starts with the TF-IDF step of Section~\ref{sec:task}, uses
+scikit-learn 1.9.1~\cite{pedregosa2011} and the seed 20251019, and keeps the other settings at their defaults. The
+CV columns give the mean macro-F1 over three grouped folds of 2020--2023 for each value of the grid, in the order
+listed.}
+\label{tab:learners}
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{4.1cm}lcc>{\centering\arraybackslash}p{1.9cm}@{}}
+\toprule
+Learner and estimator & Grid & CV, original data & CV, expanded data & Chosen\newline (orig.\ / exp.)\\
+\midrule
+Complement Naive Bayes\newline \texttt{ComplementNB(alpha)} & $\alpha$ = 0.5, 1, 2 & 0.740, 0.628, 0.477 &
+0.877, 0.872, 0.862 & 0.5 / 0.5\\
+\addlinespace
+Logistic regression\newline \texttt{LogisticRegression(C, max\_iter=1000)} & $C$ = 0.3, 1, 3 & 0.108, 0.475, 0.706 &
+0.749, 0.864, 0.879 & 3 / 3\\
+\addlinespace
+Linear SVM\newline \texttt{LinearSVC(C)} & $C$ = 0.3, 1, 3 & 0.784, 0.829, 0.836 & 0.887, 0.889, 0.889 &
+3 / \textbf{1}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The grid shows how much the learners depend on their settings. On the small original data, logistic regression
+needs a weak penalty, and with $C=0.3$ its macro-F1 falls to 0.108. The SVM varies least. On the expanded data
+$C=1$ and $C=3$ are practically tied (0.8892 against 0.8891), and the grid search keeps the higher one. The
+cross-validated 0.889 of the chosen SVM is also close to the 0.881 it later reached on the 2024 works, so the folds
+did not give an overly rosy picture. Tuning on the expanded data took 23 seconds for the SVM, 20 for Complement
+Naive Bayes and 103 for logistic regression, and each fitted model needs 0.3 to 0.4 milliseconds to score one work.
 
 \section{Selection rule and uncertainty}
 
@@ -972,21 +1155,60 @@ development works would be chosen. If two models were within 0.01 of each other,
 acceptance outside the catalog would win, and after that the faster one. In the end the tie-break was not needed,
 and the chosen model is the linear SVM with $C=1$ trained on the expanded data. We used macro-F1 rather than
 accuracy because the classes differ in size, and accuracy would let good results on the largest class hide poor
-results on the small ones. To judge differences between models we use paired bootstrap intervals over the same
-development works~\cite{efron1993}. These intervals only cover sampling variation among the 681 works. They say
+results on the small ones.
+
+For a topic $k$, let $\mathrm{TP}_k$ be the works of topic $k$ that the model assigns to $k$, $\mathrm{FP}_k$ the
+works of other topics that it assigns to $k$, and $\mathrm{FN}_k$ the works of topic $k$ that it assigns elsewhere.
+Precision, recall and F1 of topic $k$, and the macro-F1 over the 14 topics, are
+\begin{equation}
+P_k=\frac{\mathrm{TP}_k}{\mathrm{TP}_k+\mathrm{FP}_k},\qquad
+R_k=\frac{\mathrm{TP}_k}{\mathrm{TP}_k+\mathrm{FN}_k},\qquad
+F1_k=\frac{2P_kR_k}{P_k+R_k},
+\end{equation}
+\begin{equation}
+\text{macro-F1}=\frac{1}{14}\sum_{k=1}^{14}F1_k .
+\end{equation}
+Accuracy is the share of works whose first suggestion is their OpenAlex topic. Top-3 accuracy is the share whose
+OpenAlex topic is among the three suggestions, and we report it too because the app shows three topics.
+
+To judge differences between models we use paired bootstrap intervals over the same development
+works~\cite{efron1993}. We draw 681 works with replacement, compute the macro-F1 of both models on that same draw and
+keep the difference. After 500 draws, the 2.5th and 97.5th percentiles of the differences form the 95\% interval.
+Because both models are scored on the same draw, a draw that happens to contain many hard papers lowers both scores
+and leaves their difference much the same. These intervals only cover sampling variation among the 681 works. They say
 nothing about errors in the silver labels or about how future data may change.
 
-\section{Reject option}
+\section{Reject option}\label{sec:reject}
 
 About 63\% of the eligible 2024 works do not belong to any of the 14 topics. Without a way to refuse, the model
 would put each of them into some wrong class. We therefore split the 1,843 eligible 2024 works by version group into
 738 calibration works and 1,105 evaluation works. Using only the calibration works, we chose a threshold on the SVM
-margin of the top topic, with the aim of accepting at most 20\% of the papers outside the catalog. The frozen
-threshold is a raw margin of $-0.222$. A margin is a distance from the decision boundary and should not be read as a
-probability. A blank or very short abstract is refused before the model even runs. Each suggestion then gets one of
-three states, \texttt{confident\_suggestion}, \texttt{needs\_user\_confirmation} or \texttt{no\_confident\_match}.
-In every case the user chooses and confirms the topic, and if the text is edited afterwards the confirmation is
-cleared.
+margin of the top topic, with the aim of accepting at most 20\% of the papers outside the catalog.
+
+For a paper $x$, let $m(x)=\max_k f_k(x)$ be the margin of its top topic, and let $O$ be the 465 calibration works
+outside the catalog. The threshold is the lowest value that accepts at most 20\% of them:
+\begin{equation}
+\tau=\min\left\{t:\ \frac{\bigl|\{x\in O: m(x)\ge t\}\bigr|}{|O|}\le 0.20\right\}=-0.222 .
+\end{equation}
+A second, lower cut $\phi$ separates papers that still deserve a closer look from those that do not. It is the
+lower quartile of the margins of all 738 calibration works, or $\tau$ if that is lower, and comes out at
+$\phi=-0.517$. Each suggestion then gets one of three states:
+\begin{equation}
+\text{state}(x)=
+\begin{cases}
+\texttt{confident\_suggestion} & \text{if } m(x)\ge\tau,\\
+\texttt{needs\_user\_confirmation} & \text{if } \phi\le m(x)<\tau,\\
+\texttt{no\_confident\_match} & \text{if } m(x)<\phi.
+\end{cases}
+\end{equation}
+A margin is a distance from the decision boundary and should not be read as a probability. A blank or very short
+abstract is refused before the model even runs. In every case the user chooses and confirms the topic, and if the
+text is edited afterwards the confirmation is cleared.
+
+On the 1,105 evaluation works we then measure three things. The false acceptance rate is the share of outside works
+with $m(x)\ge\tau$, the acceptance rate is the same share for works in the catalog, and the AUROC is the probability
+that a random in-catalog work gets a higher margin than a random outside work. The first two depend on $\tau$. The
+AUROC does not, so it shows how well the margin separates the two groups at any threshold.
 
 \section{Temporal test protocol}
 
@@ -1013,6 +1235,12 @@ far above both, so the topics can clearly be learned from text. The extra traini
 the two weaker ones gained the most. Complement Naive Bayes improved by 0.093 and logistic regression by 0.087,
 while the SVM improved by 0.030. So the SVM was already ahead when there were few examples per class, and with more
 examples the other two came closer without overtaking it.
+
+The first suggestion of the SVM matches OpenAlex for 88.0\% of the development works, and the OpenAlex topic is
+among its three suggestions for 98.7\% (top-3 accuracy). The other two learners reach almost the same top-3 accuracy
+on the expanded data (98.8\% and 99.1\%), so the three models differ mainly in which topic they put first. For the
+app this means that the right topic is nearly always on screen when a paper belongs to the catalog. We did not
+record top-3 accuracy for the 2025 test, and the one-time test cannot be rerun to add it.
 
 \begin{table}[htbp]
 \centering
@@ -1366,12 +1594,28 @@ Median search time & 156 ms\\
 \section{Data and model updates}
 
 Works from 2026 onward are synced every 14 days, as described in Chapter~\ref{ch:data}. The model is also refreshed
-four times a year. From the 15th of January, April, July and October, a workflow retrains it on the latest data and
-evaluates it only on the most recent quarter, which the new model has not seen. The new model only replaces the
-current one if it passes every gate. Its macro-F1 may be at most 0.02 below that of the current model, its false
-acceptance may not exceed 25\%, and some further conditions listed in the project documentation must hold. If any
-gate fails, the current model stays. The frozen \texttt{topic\_placement\_v2} model is always kept as a fallback.
-None of these workflows changes the research results or the 2025 test.
+four times a year. From the 15th of January, April, July and October, a timer retrains the same TF-IDF and linear
+SVM pipeline ($C=1$) on every labelled work from 2020--2025 plus the synced works published before the last full
+quarter. Synced works dated exactly 1 January of the current year, a date that often stands in for an unknown one,
+and near-duplicates of works in the quarter are left out of training. The quarter itself is held out. The refresh only runs once the
+sync covers the whole quarter.
+
+Inside each topic, and among the works outside the catalog, the works of the quarter are sorted by a hash of their
+Work ID and split alternately into two halves. The first half sets a new margin threshold with the 20\% rule of
+Section~\ref{sec:reject}. On the second half the new model and the current one are compared, and the new model
+replaces the current one only if it passes all four gates:
+\begin{itemize}
+\item its macro-F1 on works in the catalog is at most 0.02 below that of the current model;
+\item it accepts at most 25\% of the works outside the catalog, and at most 5 percentage points more than the
+current model;
+\item it accepts at least half of the works in the catalog;
+\item the share of catalog works that it accepts and places correctly is at most 0.02 below that of the current
+model.
+\end{itemize}
+If any gate fails, or if either half has fewer than 100 works, 70 in the catalog, 20 outside it or three per topic,
+the current model stays. Activation only changes a small pointer file, so the frozen \texttt{topic\_placement\_v2}
+model is always kept as a fallback and can be restored with one command. None of these workflows changes the research
+results or the 2025 test.
 
 \section{Architecture, testing and reproducibility}
 
@@ -1664,6 +1908,43 @@ Diamond & $-$0.672 [$-$0.735, $-$0.609] & $-$0.690 [$-$0.753, $-$0.627] & --\\
 \bottomrule
 \end{tabularx}
 \source{\texttt{reports/research/2\_rq1-rq4\_landscape/sensitivity\_rq2\_rq3.csv}.}
+\end{table}
+
+\section{All coefficients of the main OA model}
+
+\begin{table}[H]
+\centering
+\caption{All 14 parameters of the main OA model (Equation~\ref{eq:ols}), $\ln(1+\text{citations})$ scale,
+$n=12{,}000$, $R^2=0.223$. Each dummy is compared with its reference group. The $p$-values are not adjusted; the
+BH $q$-values of the OA terms are in Table~\ref{tab:oa}.}
+\label{tab:fullols}
+\small
+\begin{tabular}{llrrrr}
+\toprule
+Term & Compared with & $\hat\beta$ & SE (HC3) & 95\% CI & $p$\\
+\midrule
+Intercept & -- & 1.802 & 0.043 & [1.717, 1.886] & $<0.001$\\
+\addlinespace
+Gold & closed & +0.463 & 0.035 & [0.396, 0.531] & $<0.001$\\
+Green & closed & +0.178 & 0.047 & [0.087, 0.269] & $<0.001$\\
+Hybrid & closed & +0.113 & 0.048 & [0.018, 0.208] & 0.019\\
+Bronze & closed & $-$0.423 & 0.059 & [$-$0.539, $-$0.306] & $<0.001$\\
+Diamond & closed & $-$0.672 & 0.032 & [$-$0.735, $-$0.609] & $<0.001$\\
+\addlinespace
+Year 2021 & 2020 & +0.026 & 0.051 & [$-$0.075, 0.127] & 0.62\\
+Year 2022 & 2020 & $-$0.005 & 0.049 & [$-$0.101, 0.091] & 0.91\\
+Year 2023 & 2020 & $-$0.141 & 0.047 & [$-$0.233, $-$0.049] & 0.003\\
+Year 2024 & 2020 & $-$0.466 & 0.044 & [$-$0.552, $-$0.379] & $<0.001$\\
+Year 2025 & 2020 & $-$0.992 & 0.041 & [$-$1.072, $-$0.912] & $<0.001$\\
+\addlinespace
+Preprint & article & $-$0.952 & 0.042 & [$-$1.035, $-$0.869] & $<0.001$\\
+Review & article & +0.734 & 0.206 & [0.331, 1.138] & $<0.001$\\
+\addlinespace
+Subfield 1707 (CV) & 1702 (AI) & +0.015 & 0.022 & [$-$0.028, 0.059] & 0.49\\
+\bottomrule
+\end{tabular}
+\source{12,000-work sample. The subfield term differs from the +0.044 in Table~\ref{tab:topiccite}, which comes
+from a model without the OA dummies.}
 \end{table}
 
 \section{What each result can and cannot support}
