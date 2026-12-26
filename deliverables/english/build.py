@@ -68,7 +68,7 @@ TASKS = [
     (2, "References and topic labels (RQ5–RQ6)", "Reference coverage test (NO-GO), label reliability and "
      "drift, the 14-topic catalog", "2.5, 4.5–4.6"),
     (1, "Classification model", "Training expansion, time split, model comparison, reject option, 2025 test, "
-     "quarterly refresh", "2.6–2.8, 4.7, Ch. 5–6"),
+     "quarterly refresh", "2.6–2.8, 4.7, Ch. 5, 6.1–6.5, 6.7"),
 ]
 
 # Short name used by the slides and the LaTeX report -> tracked source figure.
@@ -372,7 +372,7 @@ def build_slides() -> None:
         arrow(s, 4.8, y + 0.66, 5.45, 3.21)
     box(s, 5.5, 2.4, 2.45, 1.62, fill=NAVY)
     text(s, 5.55, 2.5, 2.35, 0.6, "Collector", size=28, color=WHITE, bold=True, align=PP_ALIGN.CENTER)
-    text(s, 5.6, 3.1, 2.25, 0.85, "API key · rate limit · cursor paging", size=15, color=WHITE,
+    text(s, 5.6, 3.1, 2.25, 0.85, "API key · rate limit · paged requests · retries", size=15, color=WHITE,
          align=PP_ALIGN.CENTER)
     arrow(s, 7.98, 3.21, 8.55, 3.21)
     box(s, 8.6, 2.0, 4.2, 2.42)
@@ -456,7 +456,8 @@ def build_slides() -> None:
     text(s, x, bottom - 0.1, 5.3, 3.2, [
         "# Why the raw gap is negative", "Unadjusted, open vs closed gives β = −0.330: 2,506 of the 3,559 green "
         "works are preprints, which are cited less.",
-        "~ Outcome log(1 + citations); controls: year, type, subfield; HC3 errors. An association, not a cause."],
+        "~ Outcome ln(1 + citations). 14 parameters: intercept, 5 OA, 5 years, 2 types, 1 subfield, each against "
+        "closed, 2020, article or AI. HC3 errors; R² = 0.223. An association, not a cause."],
         size=18)
 
     s = deck.slide("Robustness: Articles and Preprints Separately")
@@ -472,9 +473,10 @@ def build_slides() -> None:
 
     s = deck.slide("EDA: Collaboration (RQ4)")
     picture(s, "country_network", 0.35, 1.0, 7.0, 5.55)
-    text(s, 7.6, 1.0, 5.2, 5.55, ["! 24.83%", "of the 7,970 works with a known country list more than one",
-                                  "# Unknown is not “none”", "2,902 works have no institution and 2,949 no country. "
-                                  "They leave the denominator instead of counting as domestic.",
+    text(s, 7.6, 1.0, 5.2, 5.55, ["! 24.83%", "of the 7,970 works whose country status is known list more than "
+                                  "one country",
+                                  "# Unknown is not “none”", "4,030 works have no country (2,949) or some authors "
+                                  "without one (1,081). They leave the denominator instead of counting as domestic.",
                                   "# Full counting", "Each country on a work counts once. Country means where the "
                                   "institution is, not nationality."], size=19, gap=2)
 
@@ -544,7 +546,8 @@ def build_slides() -> None:
     text(s, LEFT, 1.05, 6.4, 5.5, [
         "1. **Tune.** 3-fold grouped cross-validation on 2020–2023 picks alpha or C.",
         "2. **Select.** The highest macro-F1 on 681 development works from 2024 wins; the rule was fixed in advance.",
-        "3. **Set the refusal threshold** on 738 other 2024 works, aiming at no more than 20% false acceptance.",
+        "3. **Set the refusal threshold** on 738 of the 1,843 eligible 2024 works, aiming at no more than 20% "
+        "false acceptance; check it on the other 1,105.",
         "4. **Freeze, then test once** on 2025: 831 in-catalog works, 2,318 in all."], size=19, gap=12)
     blocks = [("2020", NAVY), ("2021", NAVY), ("2022", NAVY), ("2023", NAVY), ("2024", TEAL), ("2025", RED)]
     for i, (year, colour) in enumerate(blocks):
@@ -567,7 +570,9 @@ def build_slides() -> None:
                ("Complement NB", "expanded", "0.8580", "0.8532"), ("Logistic Regression", "expanded", "0.8580", "0.8649"),
                ("Linear SVM", "original", "0.8506", "0.8546"), ("Linear SVM", "expanded", "**0.8808**", "**0.8796**")]
     bottom = table(s, LEFT, 1.55, [3.0, 1.75, 1.6, 1.65], results, row_h=0.46)
-    text(s, LEFT, bottom, 8.0, 0.8, "**Linear SVM** on the expanded data led on both measures.", size=19)
+    text(s, LEFT, bottom, 8.0, 1.5, ["**Linear SVM** on the expanded data led on both measures.",
+                                     "~ Its top-3 accuracy is 98.7%: the OpenAlex topic is nearly always among the "
+                                     "three topics the app shows."], size=19)
     text(s, 9.0, 1.0, 3.8, 1.5, ["# Is the lead real?", "Paired bootstrap 95% intervals for the macro-F1 gap; "
                                  "none contains 0."], size=17)
     table(s, 9.05, 2.75, [2.0, 1.75], [("Gap", "95% CI"), ("SVM − LR", "[0.004, 0.042]"),
@@ -616,8 +621,10 @@ def build_slides() -> None:
     table(s, LEFT, 1.55, [5.1, 1.5], search, row_h=0.5)
     text(s, 7.6, 1.0, 5.2, 5.55, ["# Refresh every quarter", "On 15 Jan, Apr, Jul and Oct the model is "
                                   "retrained and scored on the latest quarter it has not seen.",
-                                  "# Gates before release", "Macro-F1 may fall by at most 0.02 and false "
-                                  "acceptance must stay at or below 25%; otherwise the current model stays.",
+                                  "# Four gates before release", "On a held-out half of the quarter: macro-F1 at "
+                                  "most 0.02 below the current model; false acceptance ≤ 25% and ≤ 5 points above "
+                                  "it; at least half of catalog works accepted; correct and accepted at most 0.02 "
+                                  "below. Otherwise the current model stays.",
                                   "# New papers", "Works from 2026 sync every 14 days."], size=18)
 
     s = deck.slide("User Interface")
