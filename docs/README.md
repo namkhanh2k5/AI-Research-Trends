@@ -26,5 +26,6 @@ The files are numbered in reading order. Files 01–08 describe the study and
 
 ## Protocols
 
-[history/protocols/](history/protocols/) keeps the pre-registered protocols. Run manifests
-record their SHA-256 checksums, so the verification commands read them.
+[history/protocols/](history/protocols/) keeps the pre-registered integration protocol. The
+manifests of the integrated topic data record its SHA-256 checksum, so
+`openalex-verify-integrated-topics` and `openalex-verify-final-ml` read it.
