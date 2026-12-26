@@ -199,7 +199,7 @@ all-work sensitivity population was 942,825. A six-year proportional sample of
 both JSONL outputs passed `openalex-verify-collection`; the manifest is complete.
 The nominal weights and year allocations come from the refreshed aggregate
 artifact and are documented in
-[the collection report](../reports/research/1_data_collection/collection_report.md).
+the collection report.
 These are observations at the recorded retrieval time, not stable OpenAlex totals.
 Raw and derived data are tracked in Git, with large files in Git LFS; keep a separate backup as well.
 

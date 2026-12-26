@@ -13,7 +13,7 @@ cd AI-Research-Trends
 git lfs pull --include="models/topic_placement_v2/model.joblib,data/artifacts/web/topic_explorer/paper_index.parquet,data/processed/openalex_stratified/stratified_20261019T155909Z/works.parquet"
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -c constraints.txt -e ".[dev,web,deliverables]"
+python -m pip install -c constraints.txt -e ".[dev,web]"
 python -m pip check
 python -m pytest -q -ra -o addopts=''
 openalex-build-web-data verify data/artifacts/web/topic_explorer
@@ -38,8 +38,8 @@ complete retained-artifact verification. The
 original immutable collection, processed tables, Phase 4 run, Phase 5 audit,
 Phase 6 run, integrated ML tables, final model and web package have distinct
 manifests and verifiers. Their exact current paths are in
-[docs/history/project_handoff.md](history/project_handoff.md), the
-[Phase 6 map](../reports/research/4_rq6_topic_labels/artifact_map.json), and
+docs/history/project_handoff.md, the
+Phase 6 map, and
 [artifact contract](07_model_and_data_artifacts.md). The five historical Phase 6
 experiment identities (plus the RQ6 publication manifest) have been migrated into `data/analysis/phase6/` with immutable
 original manifest bytes and an explicit old-to-new map; use
@@ -119,10 +119,7 @@ manifest authentication. GitHub availability is not a redistribution-rights
 assessment. The 2025 test was run once (`openalex-final-test`); its registry
 receipt blocks a rerun, so verify the stored result instead of re-executing.
 
-`python deliverables/english/build.py` regenerates the slide deck (PPTX, and
-its PDF when LibreOffice is installed) and copies the report figures; add
-`--latex` to compile `deliverables/english/report/main.tex`, which needs
-`xelatex` or `tectonic`. Inspect rendered pages, not just the source files. A
+A
 localhost health check can use `curl --fail
 http://127.0.0.1:8501/_stcore/health` after starting Streamlit; health alone
 does not establish page-level or responsive UI correctness. The browser tests do
@@ -139,5 +136,5 @@ AI_TRENDS_RUN_BROWSER_TESTS=1 python -m pytest -q tests/browser
 CI runs them on every push, on the published artifacts.
 
 `.env` is only for authorized new OpenAlex requests. Never print or commit API
-keys. The [retention policy](history/repository_cleanup.md) explains which old runs
+keys. The retention policy explains which old runs
 were removed from the current tree; their commits still exist in history.

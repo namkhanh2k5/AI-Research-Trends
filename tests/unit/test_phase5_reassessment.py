@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +14,6 @@ from ai_research_trends.ml.metadata_enrichment import (
 )
 from ai_research_trends.ml.feasibility import candidate_frequency, nested_query_subset
 from ai_research_trends.ml.retrieval_baselines import temporal_coverage, temporal_relation
-from ai_research_trends.preprocessing.validate_tables import file_sha256
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -199,26 +197,3 @@ def test_enrichment_failure_keeps_incomplete_manifest(tmp_path, monkeypatch) -> 
     assert not result["complete"] and result["status"] == "incomplete"
     assert result["api_failures"][0]["error_type"] == "ConnectionError"
     assert (out / "manifest.json").exists()
-
-
-def test_reassessment_report_figure_is_published_and_source_verified() -> None:
-    report = ROOT / "reports/research/3_rq5_references/PHASE5_COVERAGE_REASSESSMENT.md"
-    links = re.findall(r"!\[[^]]*\]\((\.\./\.\./figures/phase5/[^)]+\.png)\)", report.read_text())
-    assert links == ["../../figures/phase5/pool_saturation_2023.png"]
-    published = report.parent / links[0]
-    assert published.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    local = ROOT / "data/analysis/phase5_reassessment_20261028_v2/pool_saturation_2023.png"
-    if local.is_file():
-        assert file_sha256(published) == file_sha256(local)
-
-
-def test_phase5_final_report_links_resolve() -> None:
-    for name in ("PHASE5_COVERAGE_REASSESSMENT.md",
-                 "PHASE5_RETRIEVAL_DIAGNOSTIC.md",
-                 "PHASE5_FINAL_DECISION.md"):
-        report = ROOT / "reports/research/3_rq5_references" / name
-        links = re.findall(r"!?(?:\[[^]]*\])\(([^)]+)\)", report.read_text())
-        for target in links:
-            if target.startswith(("https://", "http://", "#")):
-                continue
-            assert (report.parent / target).exists(), f"Broken Phase 5 link: {name} -> {target}"

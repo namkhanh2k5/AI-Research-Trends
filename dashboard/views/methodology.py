@@ -5,7 +5,7 @@ import json
 import pandas as pd
 import streamlit as st
 
-from ai_research_trends.web.evidence import ROOT, load_published_evidence
+from ai_research_trends.web.evidence import load_published_evidence
 from ai_research_trends.web.service import artifact_paths, current_2025_test_notice
 from ai_research_trends.web.ui import header, published_figure
 
@@ -116,15 +116,3 @@ st.write(f"No independent human semantic review was performed; metrics measure a
          f"{current_2025_test_notice()} Citation counts are age-dependent, FWCI is missing for every sampled preprint, "
          f"affiliation coverage is incomplete, and OA comparisons are observational rather than causal. The app is a "
          f"local research prototype; private artifacts and redistribution rights prevent a public deployment claim.")
-reports = (
-    ("Download academic report (PDF)", ROOT / "deliverables/english/report/main.pdf",
-     "AI_Research_Trends_Report.pdf", "application/pdf"),
-    ("Download Phase 3 ML report (Markdown)", ROOT / "reports/topic_model/final_report.md",
-     "final_report.md", "text/markdown"),
-)
-for column, (label, path, file_name, mime) in zip(st.columns(len(reports)), reports):
-    if path.is_file():
-        column.download_button(label, path.read_bytes(), file_name=file_name, mime=mime,
-                               icon=":material/download:", width="stretch")
-    else:
-        column.warning(f"Optional report unavailable locally: {path.name}")

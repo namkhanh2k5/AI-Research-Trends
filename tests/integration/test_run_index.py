@@ -10,10 +10,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEXES = ("README.md", "data/README.md", "src/README.md", "models/README.md", "config/README.md",
-           "reports/README.md", "reports/figures/README.md", "reports/research/README.md",
-           "reports/topic_model/README.md", "deliverables/README.md", "docs/README.md",
-           "docs/08_reproducibility.md", "docs/09_web_application.md", "docs/10_scheduled_updates.md",
-           "docs/11_deployment_guide.md")
+           "docs/README.md", "docs/08_reproducibility.md", "docs/09_web_application.md",
+           "docs/10_scheduled_updates.md", "docs/11_deployment_guide.md")
 
 
 def _anchor(heading: str) -> str:
@@ -53,15 +51,3 @@ def test_every_main_run_has_a_check_that_exists():
         for argument in arguments:
             if "/" in argument:
                 assert (ROOT / argument).exists(), command
-
-
-def test_figure_index_states_the_formats_that_are_there():
-    figures = ROOT / "reports/figures"
-    text = (figures / "README.md").read_text(encoding="utf-8")
-    png, svg = ({path.stem for path in (figures / "phase4").glob(f"*.{kind}")} for kind in ("png", "svg"))
-    assert png == svg and f"{len(png)} figures, each as PNG and SVG" in text
-    for folder, published in (("phase5", figures / "phase5"), ("topic_model", figures / "topic_model"),
-                              ("4_rq6_topic_labels", ROOT / "reports/research/4_rq6_topic_labels")):
-        row = next(line for line in text.splitlines() if line.startswith("| [") and f"{folder}/]" in line)
-        assert f"| {len(list(published.rglob('*.png')))} PNG |" in row
-        assert not list(published.rglob("*.svg"))

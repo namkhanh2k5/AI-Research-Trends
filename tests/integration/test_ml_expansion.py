@@ -297,15 +297,3 @@ def test_plan_rebuild_rejects_tampered_allocation(tmp_path):
     altered=deepcopy(plan);altered["strata"][0]["planned_records"]+=1
     with pytest.raises(ValueError,match="allocation changed"):
         verify_plan_inputs(altered,config_path,catalogue_path,gap_path,capacities_dir)
-
-
-def test_published_aggregate_package_has_no_record_level_work_ids():
-    root=Path("reports/topic_model/training_data/tables")
-    manifest=json.loads((root/"reproducibility_manifest.json").read_text())
-    assert manifest["status"]=="complete" and manifest["no_record_level_abstracts_or_heldout_labels"]
-    assert manifest["verified_raw_records"]==2515
-    for name,detail in manifest["files"].items():
-        path=root/name
-        assert path.is_file() and path.stat().st_size==detail["bytes"]
-        assert file_sha256(path)==detail["sha256"]
-        assert "https://openalex.org/W" not in path.read_text()

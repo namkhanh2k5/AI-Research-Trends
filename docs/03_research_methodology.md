@@ -4,8 +4,8 @@ The [collection strategy](04_data_collection_strategy.md) fixes the exact API
 corpus, retraction policy, aggregation logic, proportional year strata and
 provenance. The [data dictionary](05_data_dictionary.md) fixes table grains,
 keys, missing values and feature definitions. The Phase 1 feasibility numbers
-are preserved in [the original feasibility report](../reports/history/planning/data_feasibility.md)
-and [pre-Phase-2 gate](../reports/history/planning/pre_collection_review.md). They are historical
+are preserved in the original feasibility report
+and pre-Phase-2 gate. They are historical
 snapshots, not the final Phase 2 population counts.
 
 ## Three evidence populations
@@ -33,18 +33,18 @@ memberships within each work and describes **sampled co-affiliation** networks,
 not worldwide collaboration or author nationality. Source methods, model
 specification and uncertainty are in the protected
 [Phase 4 statistical plan](06_statistical_analysis_plan.md) and
-[completed report](../reports/research/2_rq1-rq4_landscape/analysis_report.md).
+completed report.
 
 RQ5's original candidate gate used eligible 2020–2022 citing works for 2023
 queries and a frequency ≥2 pool; a bounded follow-up also used all historical
 edge-bearing works and thresholds 1/2/3. The former plan and measured follow-up
-are documented in [the final NO-GO decision](../reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md)
-and [coverage reassessment](../reports/research/3_rq5_references/PHASE5_COVERAGE_REASSESSMENT.md). ID
+are documented in the final NO-GO decision
+and coverage reassessment. ID
 overlap is not retrieval relevance, and unknown candidate dates prevent a
 complete temporally valid coverage claim.
 
 RQ6 uses OpenAlex automated primary-topic silver labels and a provisional
-14-topic catalogue. The [Phase 6 report](../reports/research/4_rq6_topic_labels/rq6_report.md)
+14-topic catalogue. The Phase 6 report
 separates the five-class pilot, fourteen-class feasibility evaluation and
 final integrated ML development. Different catalogues and denominators must
 not share one performance claim. Independent human semantic review was

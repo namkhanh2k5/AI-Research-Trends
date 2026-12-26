@@ -48,14 +48,14 @@ the run's manifest.
 |---|---|---|
 | [raw/openalex_stratified/stratified_20261019T155909Z](raw/openalex_stratified/stratified_20261019T155909Z/) | The 12,000-work sample as OpenAlex returned it | `openalex-verify-collection data/raw/openalex_stratified/stratified_20261019T155909Z/manifest.json` |
 | [processed/openalex_stratified/stratified_20261019T155909Z](processed/openalex_stratified/stratified_20261019T155909Z/) | The eight cleaned tables behind RQ2–RQ6 and the app's paper search | `openalex-validate-processed --output-dir data/processed/openalex_stratified/stratified_20261019T155909Z --plan data/metadata/phase2_sampling_plan.json --population data/metadata/population_counts_pre_phase2.json --config config/topics.yaml` |
-| [analysis/phase4_stratified_20261019T155909Z_v3](analysis/phase4_stratified_20261019T155909Z_v3/) | RQ1–RQ4 tables and figures, published in the [analysis report](../reports/research/2_rq1-rq4_landscape/analysis_report.md) | `openalex-validate-phase4 data/analysis/phase4_stratified_20261019T155909Z_v3` |
-| [analysis/phase5_literature_pilot_20261028_v4](analysis/phase5_literature_pilot_20261028_v4/) | RQ5 reference network, published in the [RQ5 reports](../reports/research/3_rq5_references/) | `openalex-verify-literature-audit data/analysis/phase5_literature_pilot_20261028_v4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z` |
-| [analysis/phase6](analysis/phase6/) | RQ6 topic labels, published in the [RQ6 report](../reports/research/4_rq6_topic_labels/rq6_report.md) | `openalex-verify-phase6` |
+| [analysis/phase4_stratified_20261019T155909Z_v3](analysis/phase4_stratified_20261019T155909Z_v3/) | RQ1–RQ4 tables and figures, published in the analysis report | `openalex-validate-phase4 data/analysis/phase4_stratified_20261019T155909Z_v3` |
+| [analysis/phase5_literature_pilot_20261028_v4](analysis/phase5_literature_pilot_20261028_v4/) | RQ5 reference network, published in the RQ5 reports | `openalex-verify-literature-audit data/analysis/phase5_literature_pilot_20261028_v4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z` |
+| [analysis/phase6](analysis/phase6/) | RQ6 topic labels, published in the RQ6 report | `openalex-verify-phase6` |
 | [raw/openalex_ml_expansion/ml_expansion_20261101T052506Z](raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/) | The 2,515 extra works used only to train the classifier | `openalex-verify-ml-expansion data/raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/manifest.json` |
 | [processed/ml_topic_classification/finalization_p2_20261101_v3](processed/ml_topic_classification/finalization_p2_20261101_v3/) | Training, 2024 development and 2025 test tables | `openalex-verify-integrated-topics data/processed/ml_topic_classification/finalization_p2_20261101_v3` |
-| [analysis/finalization_p3_models_20261101_v1](analysis/finalization_p3_models_20261101_v1/) | Model comparison on 2024, published in the [model report](../reports/topic_model/final_report.md) | `openalex-verify-final-ml data/analysis/finalization_p3_models_20261101_v1` |
-| [analysis/finalization_p3_open_set_20261101_v1](analysis/finalization_p3_open_set_20261101_v1/) | Threshold for "no confident match", published in the [open-set report](../reports/topic_model/open_set_evaluation.md) | `openalex-verify-final-ml data/analysis/finalization_p3_open_set_20261101_v1` |
-| [analysis/finalization_p3_final_test_2025_v1](analysis/finalization_p3_final_test_2025_v1/) | The single 2025 test, published in the [2025 result](../reports/topic_model/final_test_2025.md) | `python -m pytest -q tests/integration/test_web_evidence.py` (never run the 2025 test itself again) |
+| [analysis/finalization_p3_models_20261101_v1](analysis/finalization_p3_models_20261101_v1/) | Model comparison on 2024, published in the model report | `openalex-verify-final-ml data/analysis/finalization_p3_models_20261101_v1` |
+| [analysis/finalization_p3_open_set_20261101_v1](analysis/finalization_p3_open_set_20261101_v1/) | Threshold for "no confident match", published in the open-set report | `openalex-verify-final-ml data/analysis/finalization_p3_open_set_20261101_v1` |
+| [analysis/finalization_p3_final_test_2025_v1](analysis/finalization_p3_final_test_2025_v1/) | The single 2025 test, published in the 2025 result | `python -m pytest -q tests/integration/test_web_evidence.py` (never run the 2025 test itself again) |
 | [artifacts/web/topic_explorer](artifacts/web/topic_explorer/) | What the dashboard shows | `openalex-build-web-data verify data/artifacts/web/topic_explorer` |
 | [models/topic_placement_v2](../models/topic_placement_v2/) | The classifier the app uses | `python -m pytest -q tests/integration/test_fixed_predictions.py` |
 
@@ -66,7 +66,7 @@ explains the checks and what a new run records about its origin.
 ## Known issues in retained runs
 
 The manifests fix these files byte for byte, so they are left as they are. The
-[analysis report](../reports/research/2_rq1-rq4_landscape/analysis_report.md)
+analysis report
 repeats the first two corrections next to its links to the tables. No figure,
 coefficient or conclusion in the reports depends on them.
 
@@ -113,5 +113,5 @@ run, and `PHASE5_FEASIBILITY_REPORT.md` and `PHASE5_REFERENCE_EDA_REPORT.md` in
 folder layout, so their figure links (and the Phase 4 report's link to the
 statistical plan) do not open from here. Read the
 published copies instead, whose links work and whose figures are byte-identical:
-[analysis_report.md](../reports/research/2_rq1-rq4_landscape/analysis_report.md)
-and the [RQ5 reports](../reports/research/3_rq5_references/).
+analysis_report.md
+and the RQ5 reports.

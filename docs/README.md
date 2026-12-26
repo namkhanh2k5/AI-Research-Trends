@@ -23,11 +23,3 @@ The files are numbered in reading order. Files 01–08 describe the study and
 | 09 | [Web application](09_web_application.md) | What each dashboard page shows, paper search and the optional OpenAlex sync |
 | 10 | [Scheduled updates](10_scheduled_updates.md) | The 14-day sync, year-to-date counts and the quarterly retrain with its promotion gates |
 | 11 | [Deployment guide](11_deployment_guide.md) | Installing, restoring artifacts and running the app as a systemd service |
-
-## History
-
-[history/](history/README.md) keeps the pre-registered protocols, the old
-project handoff and the record of where files moved. They document how the
-project got here; the numbered documents above describe the current state.
-
-The results themselves are in [reports/](../reports/README.md).

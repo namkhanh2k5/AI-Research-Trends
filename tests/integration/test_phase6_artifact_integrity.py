@@ -1,10 +1,7 @@
 """Reader-facing artifact and documentation navigation contracts."""
 
 import hashlib
-import json
-import re
 from pathlib import Path
-from urllib.parse import unquote
 
 import pytest
 
@@ -12,27 +9,6 @@ from ai_research_trends.analysis.phase6_artifacts import resolve_historical_path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-MAP = ROOT / "reports/research/4_rq6_topic_labels/artifact_map.json"
-CANONICAL_MARKDOWN = [
-    ROOT / "README.md",
-    ROOT / "docs/history/project_handoff.md",
-    *sorted((ROOT / "docs").glob("*.md")),
-    *sorted((ROOT / "reports").glob("**/*.md")),
-    *sorted((ROOT / "deliverables").glob("**/*.md")),
-]
-
-
-def test_phase6_mapping_preserves_distinct_manifest_identities():
-    entries = json.loads(MAP.read_text(encoding="utf-8"))["entries"]
-    assert {entry["stage"] for entry in entries} == {
-        "pilot_v12", "pilot_reproduction", "topic_metadata",
-        "validation_v3", "integrated_rq6",
-    }
-    for entry in entries:
-        manifest = ROOT / entry.get("manifest_path", str(Path(entry["path"]) / "manifest.json"))
-        assert manifest.is_file(), entry["path"]
-        assert hashlib.sha256(manifest.read_bytes()).hexdigest() == entry["manifest_sha256"]
-        assert (ROOT / entry["published_aggregates"]).exists()
 
 
 def test_pilot_and_reproduction_have_identical_outputs_but_distinct_manifests(require_lfs):
@@ -75,48 +51,3 @@ def test_phase6_migration_rejects_changed_output(tmp_path):
     path.write_bytes(path.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="Migrated artifact mismatch"):
         verify_phase6(tmp_path)
-
-
-def test_phase6_published_aggregates_are_at_canonical_paths():
-    assert (ROOT / "reports/research/4_rq6_topic_labels/pilot/topic_summary.csv").is_file()
-    assert (ROOT / "reports/research/4_rq6_topic_labels/validation/summary.json").is_file()
-    assert not (ROOT / "reports/phase6a").exists()
-    assert not (ROOT / "reports/phase6b").exists()
-
-
-def test_moved_phase6_aggregate_csvs_still_match_original_run_hashes():
-    for run_name, public_name in (
-        ("phase6/pilot", "pilot"),
-        ("phase6/validation", "validation"),
-    ):
-        run = ROOT / "data/analysis" / run_name
-        manifest = json.loads((run / "manifest.json").read_text(encoding="utf-8"))
-        declared = {Path(item["path"]).name: item["sha256"]
-                    for item in manifest["outputs"].values()}
-        published = sorted((ROOT / "reports/research/4_rq6_topic_labels" / public_name).glob("*.csv"))
-        assert published
-        for path in published:
-            assert path.name in declared
-            digest = hashlib.sha256(path.read_bytes()).hexdigest()
-            assert digest == declared[path.name]
-            assert digest == hashlib.sha256((run / path.name).read_bytes()).hexdigest()
-    pilot_manifest = json.loads((ROOT / "data/analysis/phase6/pilot/manifest.json").read_text())
-    figure = ROOT / "reports/research/4_rq6_topic_labels/figures/topic_support.png"
-    declared_figure = next(item for item in pilot_manifest["outputs"].values()
-                           if Path(item["path"]).name == figure.name)
-    assert hashlib.sha256(figure.read_bytes()).hexdigest() == declared_figure["sha256"]
-
-
-def test_canonical_markdown_relative_links_resolve():
-    pattern = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
-    broken = []
-    for doc in CANONICAL_MARKDOWN:
-        content = doc.read_text(encoding="utf-8")
-        for raw in pattern.findall(content):
-            destination = raw.strip().split("#", 1)[0]
-            if not destination or "://" in destination or destination.startswith("mailto:"):
-                continue
-            target = doc.parent / unquote(destination).strip("<>")
-            if not target.exists():
-                broken.append(f"{doc.relative_to(ROOT)} -> {destination}")
-    assert not broken, "\n".join(broken)

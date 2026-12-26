@@ -24,17 +24,17 @@ retractions included). The proportionally year-stratified detailed sample has
 12,000 unique works. Targeted historical ML expansion is a **third dataset**,
 used only for ML training. API sampling uniformity was not established, so
 nominal sample weights are not guaranteed inverse inclusion probabilities.
-Source values and exact timestamps are in the [collection report](../reports/research/1_data_collection/collection_report.md)
-and [sample quality report](../reports/research/1_data_collection/data_quality_report.md); do not
+Source values and exact timestamps are in the collection report
+and sample quality report; do not
 hardcode these snapshot counts in processing logic.
 
-The [Phase 4 report](../reports/research/2_rq1-rq4_landscape/analysis_report.md) covers RQ1–RQ4,
-the [Phase 5 decision](../reports/research/3_rq5_references/PHASE5_FINAL_DECISION.md) covers RQ5, and
-the [unified Phase 6 report](../reports/research/4_rq6_topic_labels/rq6_report.md) covers RQ6.
+The Phase 4 report covers RQ1–RQ4,
+the Phase 5 decision covers RQ5, and
+the unified Phase 6 report covers RQ6.
 The project supplies a local Streamlit explorer and a frozen title/abstract
 TF-IDF + Linear SVM topic **suggestion** model. Model agreement with OpenAlex
 labels is not human-validated topic truth. The frozen model was evaluated
 once on the 2025 temporal hold-out (macro-F1 0.870; outside false acceptance
-20.98%); see the [result](../reports/topic_model/final_test_2025.md).
+20.98%); see the result.
 Public hosting and redistribution rights
 remain separate decisions.

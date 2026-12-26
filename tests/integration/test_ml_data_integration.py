@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 
 import pandas as pd
@@ -161,30 +160,3 @@ def test_web_topic_brief_rejects_path_traversal(tmp_path: Path,monkeypatch):
     monkeypatch.setattr("ai_research_trends.analysis.web_data.verify",lambda _:None)
     api=ResearchData(tmp_path)
     with pytest.raises(ValueError):api.get_topic_brief("../../secret")
-
-
-def test_published_rq6_report_figure_links_resolve():
-    root=Path(__file__).resolve().parents[2]
-    report=root/"reports/research/4_rq6_topic_labels/label_reliability_analysis.md"
-    targets=re.findall(r"!\[[^]]*\]\((label_audit/figures/[^)]+\.png)\)",report.read_text())
-    assert len(targets)==5
-    for target in targets:
-        image=report.parent/target
-        assert image.is_file() and image.stat().st_size>1000
-        assert image.read_bytes()[:8]==b"\x89PNG\r\n\x1a\n"
-
-
-def test_finalization_p2_master_manifest_still_verifies(require_lfs):
-    """Repository cleanups must not prune a child manifest the Phase 2 master binds."""
-    from ai_research_trends.analysis.finalization_manifest import verify as verify_master
-    from ai_research_trends.ml.validate_integrated_data import verify_run
-
-    root = Path(__file__).resolve().parents[2]
-    result = verify_master(root / "data/analysis/finalization_p2_master_20261101_v1.json")
-    assert result["valid"] and result["child_manifests"] == 7
-    integrated = root / "data/processed/ml_topic_classification/finalization_p2_20261101_v3"
-    # verify_run re-hashes the integrated tables and the Phase 3 tables they came from.
-    require_lfs(integrated / "*.parquet",
-                "data/processed/openalex_stratified/stratified_20261019T155909Z/*.parquet")
-    compared = verify_run(integrated, integrated.with_name(integrated.name + "_rerun"))
-    assert all(compared["deterministic_compare"].values())

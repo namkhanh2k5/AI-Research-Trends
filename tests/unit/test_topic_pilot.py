@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-from pathlib import Path
 
 from ai_research_trends.ml.topic_pilot import (
     audit_topics, bootstrap_metrics, clean_text, fit_training_vectorizer,
@@ -94,22 +93,3 @@ def test_open_set_diagnostic_counts_unknowns_without_claiming_calibration():
     assert result["incorrectly_rejected_in"]==1
     assert result["confidently_assigned_outside"]==1
     with pytest.raises(ValueError): open_set_diagnostic(np.array([]),np.array([.3]))
-
-
-def test_published_phase6_figure_is_a_real_linked_png():
-    root=Path(__file__).resolve().parents[2]
-    figure=root/"reports/research/4_rq6_topic_labels/figures/topic_support.png"
-    assert figure.stat().st_size>1000
-    assert figure.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
-    assert "reports/research/4_rq6_topic_labels/figures/topic_support.png" in (root/"README.md").read_text()
-    assert "figures/topic_support.png" in (root/"reports/research/4_rq6_topic_labels/classification_feasibility.md").read_text()
-
-
-def test_published_audit_tables_are_small_aggregates_without_paper_text():
-    root=Path(__file__).resolve().parents[2]
-    names={"topic_summary","topic_by_year","topic_by_type","topic_by_language",
-           "top3_cooccurrence","scope_review","per_class","confusion_matrix"}
-    for name in names:
-        table=pd.read_csv(root/f"reports/research/4_rq6_topic_labels/pilot/{name}.csv")
-        assert len(table)>0
-        assert not {"title","abstract","text","work_id"}.intersection(table.columns)

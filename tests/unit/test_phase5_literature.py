@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
-import shutil
 from pathlib import Path
 
 import pandas as pd
@@ -19,7 +17,6 @@ from ai_research_trends.ml.feasibility import (
     ranking_metrics, recall_at_k, sample_unobserved, split_visible_hidden, validate_graph,
 )
 from ai_research_trends.ml.literature_audit import run_audit
-from ai_research_trends.ml.validate_literature_audit import verify_audit
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -160,18 +157,6 @@ def test_rq5_concentration_age_and_subareas(works: pd.DataFrame,
     assert empty.empty and empty_lorenz.empty and empty_summary == {}
 
 
-def test_published_phase5_report_figures_resolve() -> None:
-    figure_dir = ROOT / "reports/figures/phase5"
-    assert {"query_eligibility_by_year.png", "pool_coverage_2023.png",
-            "reference_lorenz.png", "references_per_work.png"}.issubset(
-                {path.name for path in figure_dir.glob("*.png")})
-    for name in ("PHASE5_FEASIBILITY_REPORT.md", "PHASE5_REFERENCE_EDA_REPORT.md"):
-        report = ROOT / "reports/research/3_rq5_references" / name
-        links = re.findall(r"!\[[^]]*\]\((\.\./\.\./figures/phase5/[^)]+\.png)\)", report.read_text())
-        assert len(links) == 2
-        assert all((report.parent / link).is_file() for link in links)
-
-
 def test_audit_rejects_outputs_inside_source(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
@@ -180,26 +165,3 @@ def test_audit_rejects_outputs_inside_source(tmp_path: Path) -> None:
                   population=tmp_path / "population.json", config=tmp_path / "config.yaml",
                   output_dir=source / "new", report_dir=tmp_path / "reports",
                   published_figure_dir=tmp_path / "figures")
-
-
-@pytest.mark.skipif(not (LOCAL_AUDIT / "manifest.json").is_file(),
-                    reason="Git-ignored local Phase 5 audit is unavailable")
-def test_real_audit_checksums_and_published_outputs(tmp_path: Path, require_lfs) -> None:
-    # verify_audit re-hashes its three source tables and every audit output.
-    require_lfs(PROCESSED / "works.parquet", PROCESSED / "references.parquet",
-                PROCESSED / "category_membership.parquet",
-                LOCAL_AUDIT / "sample_reference_frequencies.csv",
-                LOCAL_AUDIT / "reference_lorenz.csv")
-    result = verify_audit(LOCAL_AUDIT, PROCESSED, ROOT / "reports",
-                          ROOT / "reports/figures/phase5")
-    assert result == {"valid": True, "decision": "REVISE", "source_tables_verified": 3,
-                      "outputs_verified": 25, "published_reports_verified": 3,
-                      "published_figures_verified": 4}
-    report_dir = tmp_path / "reports"
-    (report_dir / "research/3_rq5_references").mkdir(parents=True)
-    for name in ("PHASE5_FEASIBILITY_REPORT.md", "PHASE5_REFERENCE_EDA_REPORT.md",
-                 "PHASE5_ML_PILOT_REPORT.md"):
-        shutil.copyfile(ROOT / "reports/research/3_rq5_references" / name, report_dir / "research/3_rq5_references" / name)
-    (report_dir / "research/3_rq5_references/PHASE5_FEASIBILITY_REPORT.md").write_text("tampered", encoding="utf-8")
-    with pytest.raises(ValueError, match="Published report differs"):
-        verify_audit(LOCAL_AUDIT, PROCESSED, report_dir, ROOT / "reports/figures/phase5")
