@@ -49,7 +49,7 @@ the run's manifest.
 | [raw/openalex_stratified/stratified_20261019T155909Z](raw/openalex_stratified/stratified_20261019T155909Z/) | The 12,000-work sample as OpenAlex returned it | `openalex-verify-collection data/raw/openalex_stratified/stratified_20261019T155909Z/manifest.json` |
 | [processed/openalex_stratified/stratified_20261019T155909Z](processed/openalex_stratified/stratified_20261019T155909Z/) | The eight cleaned tables behind RQ2–RQ6 and the app's paper search | `openalex-validate-processed --output-dir data/processed/openalex_stratified/stratified_20261019T155909Z --plan data/metadata/phase2_sampling_plan.json --population data/metadata/population_counts_pre_phase2.json --config config/topics.yaml` |
 | [analysis/phase4_stratified_20261019T155909Z_v3](analysis/phase4_stratified_20261019T155909Z_v3/) | RQ1–RQ4 tables and figures, published in the analysis report | `openalex-validate-phase4 data/analysis/phase4_stratified_20261019T155909Z_v3` |
-| [analysis/phase5_literature_pilot_20261028_v4](analysis/phase5_literature_pilot_20261028_v4/) | RQ5 reference network, published in the RQ5 reports | `openalex-verify-literature-audit data/analysis/phase5_literature_pilot_20261028_v4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z` |
+| [analysis/phase5_literature_pilot_20261028_v4](analysis/phase5_literature_pilot_20261028_v4/) | RQ5 reference network, published in the [RQ5 reports](../reports/research/3_rq5_references/) | `openalex-verify-literature-audit data/analysis/phase5_literature_pilot_20261028_v4 --processed-dir data/processed/openalex_stratified/stratified_20261019T155909Z` |
 | [analysis/phase6](analysis/phase6/) | RQ6 topic labels, published in the RQ6 report | `openalex-verify-phase6` |
 | [raw/openalex_ml_expansion/ml_expansion_20261101T052506Z](raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/) | The 2,515 extra works used only to train the classifier | `openalex-verify-ml-expansion data/raw/openalex_ml_expansion/ml_expansion_20261101T052506Z/manifest.json` |
 | [processed/ml_topic_classification/finalization_p2_20261101_v3](processed/ml_topic_classification/finalization_p2_20261101_v3/) | Training, 2024 development and 2025 test tables | `openalex-verify-integrated-topics data/processed/ml_topic_classification/finalization_p2_20261101_v3` |
@@ -114,4 +114,4 @@ folder layout, so their figure links (and the Phase 4 report's link to the
 statistical plan) do not open from here. Read the
 published copies instead, whose links work and whose figures are byte-identical:
 analysis_report.md
-and the RQ5 reports.
+and the [RQ5 reports](../reports/research/3_rq5_references/).

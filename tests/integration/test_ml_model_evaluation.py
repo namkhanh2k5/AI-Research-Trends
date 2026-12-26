@@ -7,17 +7,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from ai_research_trends.ml.final_experiments import (
-    metric_row, paired_bootstrap, stratified_expansion_fraction, text_features,
-)
 from ai_research_trends.ml.final_diagnostics import summarize_groups
+from ai_research_trends.ml.final_experiments import (
+    metric_row,
+    paired_bootstrap,
+    stratified_expansion_fraction,
+    text_features,
+)
 from ai_research_trends.ml.final_inference import TopicPlacementService, select_champion
 from ai_research_trends.ml.final_open_set import bootstrap_open_set, score_predictions
 from ai_research_trends.ml.final_test_gate import evaluate_once, verify_authorization
-from ai_research_trends.preprocessing.validate_tables import file_sha256
 from ai_research_trends.ml.topic_final_validation import (
-    open_set_metrics, select_rejection_threshold,
+    open_set_metrics,
+    select_rejection_threshold,
 )
+from ai_research_trends.ml.verify_final_ml import verify_experiment
+from ai_research_trends.preprocessing.validate_tables import file_sha256
 
 
 def _frame():
@@ -155,3 +160,43 @@ def test_local_aggregate_diagnostic_manifest_when_available():
     assert result["year_specific_limitation"].endswith("2025 is sealed")
     assert result["n"] == sum(row["n"] for row in result["margin_quartiles"])
     assert result["errors"] == sum(row["errors"] for row in result["margin_quartiles"])
+
+
+def test_local_verified_runs_and_inference_when_available(require_lfs):
+    """Integration smoke uses retained artifacts, optional in source-only clones."""
+    root = Path.cwd()
+    integrated = root / "data/processed/ml_topic_classification/finalization_p2_20261101_v3"
+    closed = root / "data/analysis/finalization_p3_models_20261101_v1"
+    opened = root / "data/analysis/finalization_p3_open_set_20261101_v1"
+    bundle = root / "models/topic_placement_v2"
+    web = root / "data/artifacts/web/topic_explorer"
+    if not all(path.is_dir() for path in (integrated, closed, opened, bundle, web)):
+        pytest.skip("Retained research artifacts unavailable")
+    # verify_experiment re-hashes both runs, the integrated Phase 2 tables and the
+    # Phase 3 tables they were built from; the service loads the model and index.
+    require_lfs(closed / "*.parquet", closed / "models/*.joblib",
+                opened / "*.parquet", opened / "models/*.joblib",
+                integrated / "*.parquet", bundle / "model.joblib", web / "paper_index.parquet",
+                "data/processed/openalex_stratified/stratified_20261019T155909Z/*.parquet")
+    assert verify_experiment(closed, integrated)["valid"]
+    assert verify_experiment(opened, integrated)["valid"]
+    service = TopicPlacementService(bundle, web)
+    sample = pd.read_parquet(integrated / "validation_2024.parquet", columns=[
+        "title", "abstract", "selected_catalogue", "publication_year"
+    ])
+    assert sample.publication_year.eq(2024).all()
+    for inside in (True, False):
+        row = sample.loc[sample.selected_catalogue.eq(inside)].iloc[0]
+        result = service.explore_research_draft(row.title, row.abstract)
+        assert result["suggestion"]["requires_user_confirmation"] is True
+        assert result["suggestion"]["automatic_placement"] is False
+        assert result["data_scope"]["training_expansion"] == "not included in research landscape statistics"
+    row = sample.iloc[0]
+    chosen = service.config["classes"][0].rsplit("/", 1)[-1]
+    manual = service.explore_research_draft(row.title, row.abstract, selected_topic_id=chosen)
+    assert manual["selection_source"] == "manual"
+    assert manual["topic_brief"] is not None
+    with pytest.raises(ValueError, match="Abstract requires"):
+        service.place_research_draft("Valid title", "short")
+    with pytest.raises(KeyError):
+        service.explore_research_draft(row.title, row.abstract, selected_topic_id="T999999999")
