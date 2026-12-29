@@ -619,9 +619,8 @@ def build_slides() -> None:
     test = [("Measure", "2024 dev", "2025 test"), ("In-catalog works", "681", "831"),
             ("Macro-F1", "0.8808", "**0.8698** [0.844, 0.893]"), ("Accuracy", "0.8796", "0.8736"),
             ("Inside works accepted", "83.09%", "79.54%"),
-            ("Outside works accepted", "21.66%", "20.98% [19.3, 22.9]"),
-            ("Accepted suggestions that are correct", "63.88%", "64.44%")]
-    table(s, LEFT, 1.55, [4.4, 1.3, 2.6], test, size=20, row_h=0.62)
+            ("Outside works accepted", "21.66%", "20.98% [19.3, 22.9]")]
+    table(s, LEFT, 1.55, [3.6, 1.6, 3.1], test, size=20, row_h=0.7)
     text(s, 9.1, 1.0, 3.7, 5.55, ["# No clear sign of decay", "The 2024 macro-F1 lies inside the 2025 interval.",
                                   "# Not safe to automate", "One in five papers outside the catalog still gets "
                                   "a topic, so the user confirms every suggestion.",
