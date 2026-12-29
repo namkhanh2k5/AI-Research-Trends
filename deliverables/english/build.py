@@ -600,12 +600,12 @@ def build_slides() -> None:
                 (LEFT + split + 0.015, bar_w - split - 0.015, RGBColor(0xD9, 0xDF, 0xE6), INK, 1 - accepted,
                  "not accepted")]:
             box(s, x, top, w, bar_h, fill=fill, rounded=False)
-            frame = text(s, x, top, w, bar_h, [f"{share:.0%}", word], size=16, color=ink, align=PP_ALIGN.CENTER,
+            frame = text(s, x, top, w, bar_h, [f"{share:.1%}", word], size=16, color=ink, align=PP_ALIGN.CENTER,
                          anchor=MSO_ANCHOR.MIDDLE, gap=0)
             frame.paragraphs[0].runs[0].font.size = Pt(30)
             frame.paragraphs[0].runs[0].font.bold = True
     text(s, LEFT + bar_w + 0.3, 2.9, WIDE - bar_w - 0.3, 1.55,
-         ["# Target: at most 20% accepted", "22% is slightly above it."], size=18, anchor=MSO_ANCHOR.MIDDLE)
+         ["# Target: at most 20% accepted", "21.7% is slightly above it."], size=18, anchor=MSO_ANCHOR.MIDDLE)
     text(s, LEFT, 4.5, WIDE, 1.3,
          ["Rule: accept if the highest of the 14 SVM scores is at least **−0.222**. Otherwise the suggestions "
           "are shown as uncertain.",
