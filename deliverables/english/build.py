@@ -589,24 +589,40 @@ def build_slides() -> None:
     for (x, w), lines in zip(COLS3, notes):
         text(s, x, 4.6, w, 2.0, lines, size=17)
 
-    s = deck.slide("Results: Refusing Papers Outside the Catalog")
-    picture(s, "open_set_roc", 0.35, 0.95, 6.3, 5.6)
-    text(s, 6.95, 1.0, 5.85, 5.55, ["> 2024: 408 works inside and 697 outside the 14 topics",
-                                    "! 0.8919", "AUROC: how well the margin ranks inside above outside",
-                                    "! 21.66%", "of outside works accepted at the frozen threshold (target ≤ 20%)",
-                                    "! 83.09%", "of inside works accepted",
-                                    "~ An explicit OTHER class reached 17.5%, but it was tried after the rule was "
-                                    "frozen, so it is not used."], size=19, gap=1)
+    s = deck.slide("Can the Model Refuse Papers Outside the 14 Topics?")
+    bar_w, bar_h = 9.0, 0.95  # one bar per group, both 100% long; segment lengths follow the shares
+    for y, label, accepted, colour in [(1.0, "Inside the 14 topics (408 papers)", 339 / 408, TEAL),
+                                       (2.7, "Outside the 14 topics (697 papers)", 151 / 697, RED)]:
+        text(s, LEFT, y, bar_w, 0.45, label, size=20, bold=True)
+        top, split = y + 0.5, bar_w * accepted
+        for x, w, fill, ink, share, word in [
+                (LEFT, split - 0.015, colour, WHITE, accepted, "accepted"),
+                (LEFT + split + 0.015, bar_w - split - 0.015, RGBColor(0xD9, 0xDF, 0xE6), INK, 1 - accepted,
+                 "not accepted")]:
+            box(s, x, top, w, bar_h, fill=fill, rounded=False)
+            frame = text(s, x, top, w, bar_h, [f"{share:.0%}", word], size=16, color=ink, align=PP_ALIGN.CENTER,
+                         anchor=MSO_ANCHOR.MIDDLE, gap=0)
+            frame.paragraphs[0].runs[0].font.size = Pt(30)
+            frame.paragraphs[0].runs[0].font.bold = True
+    text(s, LEFT + bar_w + 0.3, 2.9, WIDE - bar_w - 0.3, 1.55,
+         ["# Target: at most 20% accepted", "22% is slightly above it."], size=18, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, LEFT, 4.5, WIDE, 1.3,
+         ["Rule: accept if the highest of the 14 SVM scores is at least **−0.222**. Otherwise the suggestions "
+          "are shown as uncertain.",
+          "About 1 in 5 outside papers still gets through, so the user confirms every topic."], size=20, gap=8)
+    text(s, LEFT, 5.8, WIDE, 0.75,
+         "~ 1,105 evaluation works from 2024; the threshold was set on the other 738. An explicit OTHER class let "
+         "through 17.5% of outside papers, but it was tried after the rule was frozen: future work.", gap=0)
 
     s = deck.slide("Temporal Test on 2025, Run Once")
     text(s, LEFT, 1.0, 8.2, 0.45, "> The frozen model on 2025; brackets: bootstrap 95% intervals")
     test = [("Measure", "2024 dev", "2025 test"), ("In-catalog works", "681", "831"),
             ("Macro-F1", "0.8808", "**0.8698** [0.844, 0.893]"), ("Accuracy", "0.8796", "0.8736"),
             ("Inside works accepted", "83.09%", "79.54%"),
-            ("Outside works accepted", "21.66%", "20.98% [19.3, 22.9]"), ("AUROC", "0.8919", "0.8781"),
-            ("Correct among accepted", "63.88%", "64.44%")]
-    table(s, LEFT, 1.55, [3.35, 1.55, 3.3], test, row_h=0.5)
-    text(s, 9.1, 1.0, 3.7, 5.55, ["# No sign of decay", "The 2024 macro-F1 lies inside the 2025 interval.",
+            ("Outside works accepted", "21.66%", "20.98% [19.3, 22.9]"),
+            ("Accepted suggestions that are correct", "63.88%", "64.44%")]
+    table(s, LEFT, 1.55, [4.4, 1.3, 2.6], test, size=20, row_h=0.62)
+    text(s, 9.1, 1.0, 3.7, 5.55, ["# No clear sign of decay", "The 2024 macro-F1 lies inside the 2025 interval.",
                                   "# Not safe to automate", "One in five papers outside the catalog still gets "
                                   "a topic, so the user confirms every suggestion.",
                                   "# Largest changes", "Domain Adaptation 0.841 → 0.716; Speech 0.870 → 0.939; "
